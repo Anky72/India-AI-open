@@ -1,0 +1,245 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+body {
+  background: #f4f6f7;
+  color: #172c37;
+  font: 14px/1.5 system-ui;
+}
+header,
+.intro {
+  background: #112d36;
+  color: white;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 13px 3%;
+}
+.intro {
+  min-height: 100%;
+  align-items: start;
+  padding: 10%;
+  flex-direction: column;
+  justify-content: space-between;
+  background:
+    radial-gradient(ellipse at bottom right, #176f67, transparent 64%), #102b36;
+}
+.eyebrow {
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: #9be1cf;
+  margin-bottom: 20px;
+}
+h1 {
+  font-size: clamp(38px, 5.2vw, 92px);
+  line-height: 1.06;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+}
+em {
+  color: #ffb77f;
+  font-family: Georgia;
+  font-weight: 400;
+}
+.login {
+  width: min(85%, 380px);
+  margin: auto;
+  padding: 36px 0;
+}
+.logo,
+button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 16px;
+  border-radius: 9px;
+  font-weight: 600;
+  background: #087568;
+  color: white;
+}
+.logo {
+  background: #ef753a;
+  padding: 8px;
+}
+button:hover {
+  filter: brightness(0.94);
+}
+button:disabled {
+  opacity: 0.6;
+}
+input,
+select {
+  padding: 10px;
+  border: 1px solid #d9e0e3;
+  border-radius: 8px;
+  background: white;
+  font-size: 14px;
+}
+a {
+  color: #087568;
+  font-weight: 600;
+}
+[role="alert"] {
+  color: #ac3c12;
+}
+.metrics,
+.board,
+.phone {
+  background: white;
+  border: 1px solid #dae3e5;
+  border-radius: 14px;
+  overflow: hidden;
+  display: grid;
+}
+.metrics {
+  grid-template-columns: repeat(10, 1fr);
+}
+.metrics div {
+  padding: 13px;
+  border-right: 1px solid #edf1f3;
+}
+.metrics b {
+  font-size: 19px;
+  letter-spacing: -0.04em;
+}
+small {
+  display: block;
+  font-size: 12px;
+  color: #60727a;
+}
+.board {
+  grid-template-columns: 32% 68%;
+  height: max(470px, calc(100dvh - 325px));
+}
+aside {
+  overflow: auto;
+  border-right: 1px solid #ddd;
+}
+.row {
+  display: block;
+  text-align: left;
+  color: #425966;
+  background: white;
+  width: 100%;
+  font-weight: 400;
+  border-radius: 0;
+  border-bottom: 1px solid #edf1f3;
+  line-height: 1.8;
+}
+.row b {
+  color: #162f38;
+}
+.row span {
+  font-size: 11px;
+  background: #e1f3ee;
+  color: #12675d;
+  padding: 3px 8px;
+  border-radius: 12px;
+  text-transform: capitalize;
+}
+.row .warn {
+  background: #fff0db;
+  color: #9b4419;
+}
+.active {
+  background: #edf8f6;
+  box-shadow: inset 4px 0 #148275;
+}
+.detail,
+.phone {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.tab {
+  background: white;
+  color: #637683;
+  padding: 6px;
+}
+.on {
+  color: #087568;
+  background: #e1f3ee;
+}
+.phone {
+  max-width: 520px;
+  margin: auto;
+  height: 100dvh;
+  border-radius: 0;
+}
+.phone header {
+  background: #08685d;
+}
+.phone input {
+  font-size: 16px;
+}
+.thread {
+  flex: 1;
+  overflow: auto;
+  padding: 20px;
+  background: #eef3f3;
+}
+.phone .thread {
+  background:
+    radial-gradient(#e2ded4 1px, transparent 1px) 0 0 / 14px 14px,
+    #f5f1e9;
+}
+.bubble {
+  width: fit-content;
+  max-width: 81%;
+  overflow-wrap: anywhere;
+  background: white;
+  border-radius: 3px 14px 14px 14px;
+  box-shadow: 0 1px 2px #132c3520;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  white-space: pre-wrap;
+}
+.mine {
+  margin-left: auto;
+  background: #d3f6df;
+  border-radius: 14px 3px 14px 14px;
+}
+time {
+  float: right;
+  font-size: 11px;
+  color: #617374;
+  margin: 5px 0 0 14px;
+}
+.bubble:after {
+  content: "";
+  display: block;
+  clear: both;
+}
+@media (max-width: 1100px) {
+  .metrics {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .board {
+    display: block;
+    height: auto;
+  }
+  aside {
+    max-height: 220px;
+  }
+  .detail {
+    height: 70dvh;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .metrics div {
+    padding: 6px 10px;
+  }
+  .metrics b {
+    font-size: 15px;
+  }
+  .intro {
+    padding: 24px;
+  }
+  header {
+    gap: 10px;
+  }
+}
