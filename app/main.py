@@ -12,9 +12,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
-from .db import Block, Case, Session, cipher, digest, locks
+from .db import Block, Case, Intent, Session, cipher, digest, locks
 from .flow import msg, opening, turn
 from .metrics import summary
 from .rules import offer
@@ -82,6 +82,8 @@ def start(e, key, source="eval"):
             if muted:
                 d["state"] = "opted_out"
             else:
+                d["reminder_delay"] = reminder_delay()
+                d["reminder_due"] = time.time() + d["reminder_delay"]
                 c.event("bot", text)
             db.commit()
         return dict(
@@ -130,6 +132,7 @@ def respond(id, text):
         api = TMS(cipher().decrypt(c.secret.encode()).decode())
         c.event("customer", text)
         d = c.data
+        cancel_followup(d)
         d["answered"] = True
         answer, write = turn(d, text, api)
         c.event("extraction", d["action"] + " · " + d["state"])
@@ -164,33 +167,71 @@ def message(id: str, body: Text):
     return respond(id, body.text)
 
 
+def reminder_delay():
+    return max(0, float(os.getenv("REMINDER_MINUTES", "30")) * 60)
+
+
+def cancel_followup(d):
+    d.pop("reminder_due", None)
+    d.pop("escalation_due", None)
+
+
 def remind(c, now):
+    # Deadlines and outgoing chat events commit together in the case row.
     d = c.data
     if d["state"] != "started" or d.get("answered"):
         return
-    delay = float(os.getenv("REMINDER_MINUTES", "30")) * 60
-    if now - d.get("reminded", c.created) < delay:
-        return
-    if d.get("reminded"):
+    delay = d["reminder_delay"] if "reminder_delay" in d else reminder_delay()
+    if "reminded" in d:
+        if now < d.get("escalation_due", d["reminded"] + delay):
+            return
+        cancel_followup(d)
         d["state"] = "needs_ops"
         c.event("unanswered")
-    else:
-        d["reminded"] = now
+    elif now >= d.get("reminder_due", c.created + delay):
+        d.pop("reminder_due", None)
+        d.update(reminded=now, escalation_due=now + delay)
         c.event("reminder")
         c.event("bot", msg(d, "reminder"))
 
 
 def maintenance():
-    from .db import Intent
-
+    # APScheduler is only a wake-up signal. Recover overdue work on cold start.
+    now = time.time()
+    due_writes = select(Intent.case).where(
+        Intent.status == "pending", Intent.due <= now
+    )
+    reminder = Case.data["reminder_due"].as_float()
+    escalation = Case.data["escalation_due"].as_float()
+    # Existing cases without deadlines use their original creation/reminder times.
+    followup = and_(
+        Case.data["state"].as_string() == "started",
+        or_(
+            reminder <= now,
+            escalation <= now,
+            and_(reminder.is_(None), escalation.is_(None)),
+        ),
+    )
     with Session() as db:
-        ids = db.execute(select(Case.id, Case.contact, Case.tenant, Case.awb)).all()
+        ids = db.execute(
+            select(Case.id, Case.contact, Case.tenant, Case.awb).where(
+                or_(followup, Case.id.in_(due_writes))
+            )
+        ).all()
     for id, contact, tenant, awb in ids:
         with locks[digest(tenant, awb)], locks[contact], Session() as db:
-            c = getcase(db, id)
+            c = db.scalar(
+                select(Case).filter_by(id=id).with_for_update(skip_locked=True)
+            )
+            if c is None:
+                continue
             blocked = db.get(Block, contact)
             if not blocked:
                 remind(c, time.time())
+            elif c.data["state"] == "started":
+                cancel_followup(c.data)
+                c.data["state"] = "opted_out"
+                c.event("suppressed", "contact opted out")
             for row in db.scalars(
                 select(Intent)
                 .filter_by(case=id, status="pending")
@@ -245,7 +286,12 @@ async def lifespan(app):
     scheduler = BackgroundScheduler()
     if os.getenv("JOBS", "true") == "true":
         scheduler.add_job(
-            maintenance, "interval", seconds=30, max_instances=1, coalesce=True
+            maintenance,
+            "interval",
+            seconds=30,
+            next_run_time=datetime.now(),
+            max_instances=1,
+            coalesce=True,
         )
         scheduler.add_job(
             poll,
@@ -339,6 +385,7 @@ def manage(id: str, action: str, body: Text):
             "closed_refused",
             "writing",
         ):
+            cancel_followup(d)
             d.update(previous=d["state"], state="human_takeover")
             c.event("takeover")
         elif action == "release" and d["state"] == "human_takeover":

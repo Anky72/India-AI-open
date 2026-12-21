@@ -31,7 +31,15 @@ url = (
     .replace("postgres://", "postgresql://")
     .replace("postgresql://", "postgresql+psycopg://")
 )
-engine = create_engine(url, hide_parameters=True, pool_pre_ping=True)
+if os.getenv("RENDER") == "true" and not url.startswith("postgresql+psycopg://"):
+    raise RuntimeError("Render requires a private PostgreSQL DATABASE_URL")
+# Transaction poolers can switch physical connections between statements.
+connect_args = (
+    {"prepare_threshold": None} if url.startswith("postgresql+psycopg://") else {}
+)
+engine = create_engine(
+    url, hide_parameters=True, pool_pre_ping=True, connect_args=connect_args
+)
 Session = sessionmaker(engine, expire_on_commit=False)
 Base = declarative_base()
 locks = defaultdict(threading.RLock)
