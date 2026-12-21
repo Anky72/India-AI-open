@@ -1,0 +1,410 @@
+import os
+import re
+import secrets
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from .db import Block, Case, Session, cipher, digest, locks
+from .flow import msg, opening, turn
+from .metrics import summary
+from .rules import offer
+from .templates import languages
+from .tms import TMS, Conflict, Rejected, Unavailable, prepare, send
+
+app = FastAPI(docs_url=None, redoc_url=None)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(*args):
+    return JSONResponse({"detail": "Invalid input"}, 422)
+
+
+@app.exception_handler(Rejected)
+@app.exception_handler(Unavailable)
+async def down(*args):
+    return JSONResponse({"detail": "TMS unavailable or request rejected"}, 503)
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+class Start(BaseModel):
+    awb: str = Field(pattern="^[A-Za-z0-9_-]{1,80}$")
+    tms_api_key: str = Field(pattern="^[!-~]{1,500}$")
+
+
+class Text(BaseModel):
+    text: str = Field(min_length=1, max_length=800)
+
+
+def check():
+    if os.getenv("ENABLE_EVAL_HOOKS") != "true":
+        raise HTTPException(404)
+
+
+def start(e, key, source="eval"):
+    if not e or e.get("status") == "closed":
+        raise HTTPException(404)
+    tenant = digest(key)
+    contact = digest(tenant, e["customer"]["phone"])
+    with locks[contact], Session() as db:
+        c = db.scalar(select(Case).filter_by(tenant=tenant, ndr=e["ndr_id"]))
+        muted = db.get(Block, contact)
+        if not c:
+            d, text = opening(e)
+            d.update(
+                source=source,
+                attempt=e.get("attempt_no"),
+                attempted_at=e.get("attempted_at"),
+            )
+            c = Case(
+                tenant=tenant,
+                ndr=e["ndr_id"],
+                awb=e["awb"],
+                contact=contact,
+                secret=cipher().encrypt(key.encode()).decode(),
+                data=d,
+            )
+            db.add(c)
+            c.event("received", e["reason_code"] + " · " + e.get("attempted_at", ""))
+            if muted:
+                d["state"] = "opted_out"
+            else:
+                c.event("bot", text)
+            db.commit()
+        return dict(
+            conversation_id=c.id,
+            messages=[]
+            if muted
+            else [{"text": x["value"]} for x in c.data["events"] if x["kind"] == "bot"][
+                :1
+            ],
+        )
+
+
+def finish(db, c, row, api):
+    status = send(db, c, row, api)
+    d = c.data
+    d["write"] = status
+    if row.action == "opt-out":
+        return ""
+    if status == "ok":
+        d.update(
+            state="closed_refused" if row.action == "rto" else "resolved",
+            outcome=row.action,
+            finished=time.time(),
+        )
+        return msg(d, "done")
+    d["state"] = "needs_ops"
+    return msg(d, "hold")
+
+
+def getcase(db, id):
+    c = db.get(Case, id)
+    if not c:
+        raise HTTPException(404)
+    return c
+
+
+def respond(id, text):
+    with Session() as db:
+        case = getcase(db, id)
+        contact = case.contact
+        shipment = digest(case.tenant, case.awb)
+    with locks[shipment], locks[contact], Session() as db:
+        c = getcase(db, id)
+        if db.get(Block, contact):
+            return {"messages": []}
+        api = TMS(cipher().decrypt(c.secret.encode()).decode())
+        c.event("customer", text)
+        d = c.data
+        d["answered"] = True
+        answer, write = turn(d, text, api)
+        c.event("extraction", d["action"] + " · " + d["state"])
+        if d["state"] == "confirming":
+            c.event("confirmation requested", d["action"])
+        if write:
+            if write[0] == "opt-out":
+                db.add(Block(contact=contact))
+            c.event("confirmed", write[0])
+            try:
+                row = prepare(db, c, *write)
+                answer = finish(db, c, row, api) or answer
+            except Conflict:
+                d["state"] = "needs_ops"
+                c.event("conflicting pending write")
+                answer = msg(d, "help")
+        if answer:
+            c.event("bot", answer)
+        db.commit()
+        return {"messages": [{"text": answer}] if answer else []}
+
+
+@app.post("/api/eval/conversations")
+def begin(body: Start):
+    check()
+    return start(TMS(body.tms_api_key).lookup(body.awb), body.tms_api_key)
+
+
+@app.post("/api/eval/conversations/{id}/messages")
+def message(id: str, body: Text):
+    check()
+    return respond(id, body.text)
+
+
+def remind(c, now):
+    d = c.data
+    if d["state"] != "started" or d.get("answered"):
+        return
+    delay = float(os.getenv("REMINDER_MINUTES", "30")) * 60
+    if now - d.get("reminded", c.created) < delay:
+        return
+    if d.get("reminded"):
+        d["state"] = "needs_ops"
+        c.event("unanswered")
+    else:
+        d["reminded"] = now
+        c.event("reminder")
+        c.event("bot", msg(d, "reminder"))
+
+
+def maintenance():
+    from .db import Intent
+
+    with Session() as db:
+        ids = db.execute(select(Case.id, Case.contact, Case.tenant, Case.awb)).all()
+    for id, contact, tenant, awb in ids:
+        with locks[digest(tenant, awb)], locks[contact], Session() as db:
+            c = getcase(db, id)
+            blocked = db.get(Block, contact)
+            if not blocked:
+                remind(c, time.time())
+            for row in db.scalars(
+                select(Intent)
+                .filter_by(case=id, status="pending")
+                .where(Intent.due <= time.time())
+            ):
+                if blocked and row.action != "opt-out":
+                    row.status = "suppressed"
+                    c.event("suppressed", row.action)
+                    continue
+                if c.data["state"] == "human_takeover":
+                    continue
+                api = TMS(cipher().decrypt(c.secret.encode()).decode(), True)
+                api.end = time.monotonic() + 15
+                answer = finish(db, c, row, api)
+                if row.status == "ok" and answer:
+                    c.event("bot", answer)
+            db.commit()
+
+
+def ingest(e, key):
+    with locks["ingest"], Session() as db:
+        tenant = digest(key)
+        limit = int(os.getenv("OUTREACH_LIMIT", "10"))
+        if (
+            limit
+            and sum(
+                c.data["source"] == "auto"
+                for c in db.scalars(select(Case).filter_by(tenant=tenant))
+            )
+            >= limit
+        ):
+            return False
+        start(e, key, "auto")
+        return True
+
+
+def poll():
+    key = os.getenv("TMS_API_KEY")
+    if not key:
+        return
+    try:
+        for event in TMS(key, True).feed():
+            if not ingest(event, key):
+                break
+    except (Unavailable, Rejected):
+        return
+
+
+@asynccontextmanager
+async def lifespan(app):
+    cipher()
+    scheduler = BackgroundScheduler()
+    if os.getenv("JOBS", "true") == "true":
+        scheduler.add_job(
+            maintenance, "interval", seconds=30, max_instances=1, coalesce=True
+        )
+        scheduler.add_job(
+            poll,
+            "interval",
+            minutes=10,
+            next_run_time=datetime.now(),
+            max_instances=1,
+            coalesce=True,
+        )
+        scheduler.start()
+    yield
+    if scheduler.running:
+        scheduler.shutdown(wait=False)
+
+
+app.router.lifespan_context = lifespan
+
+
+@app.post("/api/webhooks/{token}", status_code=202)
+def webhook(token: str, tasks: BackgroundTasks):
+    if (
+        not token.isascii()
+        or not os.getenv("WEBHOOK_SECRET")
+        or not secrets.compare_digest(token, os.environ["WEBHOOK_SECRET"])
+    ):
+        raise HTTPException(404)
+    tasks.add_task(trigger)
+    return {"accepted": True}
+
+
+def trigger():
+    if locks["hook"].acquire(False):
+        try:
+            poll()
+        finally:
+            locks["hook"].release()
+
+
+def auth(authorization: str = Header("")):
+    password = os.getenv("OPS_PASSWORD")
+    if not password or not secrets.compare_digest(
+        authorization.encode(), ("Bearer " + password).encode()
+    ):
+        raise HTTPException(401)
+
+
+@app.get("/api/ops", dependencies=[Depends(auth)])
+def desk():
+    with Session() as db:
+        cases = list(db.scalars(select(Case).order_by(Case.created.desc())))
+        return dict(
+            metrics=summary(cases),
+            cases=[
+                dict(
+                    id=c.id,
+                    awb=c.awb,
+                    created=c.created,
+                    **{k: c.data[k] for k in ("state", "lang", "brand", "reason")},
+                    attention=c.data["state"] == "needs_ops"
+                    or c.data.get("write") in ("pending", "rejected"),
+                )
+                for c in cases
+            ],
+        )
+
+
+@app.get("/api/ops/{id}", dependencies=[Depends(auth)])
+def detail(id: str):
+    with Session() as db:
+        c = getcase(db, id)
+        return dict(
+            events=c.data["events"],
+            state=c.data["state"],
+            blocked=bool(db.get(Block, c.contact)),
+        )
+
+
+@app.post("/api/ops/{id}/{action}", dependencies=[Depends(auth)])
+def manage(id: str, action: str, body: Text):
+    with Session() as db:
+        case = getcase(db, id)
+        contact = case.contact
+        shipment = digest(case.tenant, case.awb)
+    with locks[shipment], locks[contact], Session() as db:
+        c = getcase(db, id)
+        d = c.data
+        if db.get(Block, contact):
+            raise HTTPException(409)
+        if action == "take" and d["state"] not in (
+            "human_takeover",
+            "closed_refused",
+            "writing",
+        ):
+            d.update(previous=d["state"], state="human_takeover")
+            c.event("takeover")
+        elif action == "release" and d["state"] == "human_takeover":
+            d.update(
+                state="needs_ops" if d.get("write") == "pending" else "collecting",
+                draft={},
+                action="",
+                failures=0,
+            )
+            c.event("released")
+        elif action == "send" and d["state"] == "human_takeover":
+            if re.search(offer + r"|https?://|www\.|@|free shipping", body.text, re.I):
+                raise HTTPException(
+                    422, "Payment links and financial offers are restricted"
+                )
+            c.event("ops", body.text)
+        else:
+            raise HTTPException(409)
+        db.commit()
+        return {"ok": True}
+
+
+class Demo(BaseModel):
+    reason: str
+    language: str
+
+
+@app.post("/api/demo", dependencies=[Depends(auth)])
+def demo(body: Demo):
+    key = os.getenv("TMS_API_KEY")
+    if not key:
+        raise HTTPException(503, "Set TMS_API_KEY")
+    if body.reason not in list(languages["en"])[:5] or body.language not in languages:
+        raise HTTPException(422)
+    event = TMS(key).request(
+        "sandbox/ndr",
+        dict(
+            reason_code=body.reason,
+            language="hi" if body.language == "hinglish" else body.language,
+            customer_name="Demo",
+        ),
+        secrets.token_hex(16),
+    )
+    if body.language == "hinglish":
+        event["customer"]["preferred_language"] = "hinglish"
+    return start(event, key, "demo")
+
+
+@app.get("/api/chat/{id}")
+def chat(id: str):
+    with Session() as db:
+        c = getcase(db, id)
+        return dict(
+            brand=c.data["brand"],
+            awb=c.awb,
+            blocked=bool(db.get(Block, c.contact)),
+            events=[
+                e for e in c.data["events"] if e["kind"] in ("bot", "customer", "ops")
+            ],
+        )
+
+
+@app.post("/api/chat/{id}")
+def chat_post(id: str, body: Text):
+    return respond(id, body.text)
+
+
+if Path("web/dist").exists():
+    app.mount("/", StaticFiles(directory="web/dist", html=True), name="ui")
