@@ -432,8 +432,10 @@ def attention(d):
 def desk():
     with Session() as db:
         cases = list(db.scalars(select(Case).order_by(Case.created.desc())))
+        costs = {}
         return dict(
-            metrics=summary(cases),
+            metrics=summary(cases, costs),
+            costs=costs,
             cases=[
                 dict(
                     id=c.id,
