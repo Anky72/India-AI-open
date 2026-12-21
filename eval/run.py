@@ -95,7 +95,7 @@ def run(path):
 
 
 if __name__ == "__main__":
-    os.environ.pop("ANTHROPIC_API_KEY", None)
+    os.environ.pop("GEMINI_API_KEY", None)
     os.environ["REMINDER_MINUTES"] = "30"
     for f in ["pack/sample_conversations.jsonl", "eval/hard_cases.jsonl"]:
         run(Path(f))
