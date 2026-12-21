@@ -169,3 +169,15 @@ def test_brand_examples():
     assert play(neutral, "pay online")[1] is None and neutral["state"] == "needs_ops"
     assert play(warm, "pay online")[1] is None and warm["state"] == "confirming"
     assert play(neutral, "STOP")[1][0] == "opt-out"
+
+
+@pytest.mark.parametrize(
+    "approval", ["ஆமாம்", "👍", "haan bhej do", "सही है भेज दो", "yes"]
+)
+def test_repeat_after_resolution(approval):
+    d = state()
+    play(d, "tomorrow morning")
+    assert play(d, approval)[1][0] == "reattempt"
+    d.update(state="resolved", outcome="reattempt")
+    assert play(d, approval) == ("", None)
+    assert d["state"] == "resolved"
