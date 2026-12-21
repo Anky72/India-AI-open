@@ -2,6 +2,10 @@
 
 A one-service hackathon pilot for helping customers after failed deliveries. The desk creates a private customer chat. Rules collect a proposed correction, obtain confirmation and update the TMS. The dashboard distinguishes a recovery action from delivery.
 
+[Live Railway demo](https://india-ai-open-production.up.railway.app/) · [Health check](https://india-ai-open-production.up.railway.app/health)
+
+Use synthetic shipments only. Rules handle explicit instructions. For unclear requests the live service can use Gemini 3.1 Flash-Lite to propose an action. The customer must confirm shipment changes. An explicit messaging opt-out applies immediately.
+
 ## Run the demo
 
 Use Python 3.12 and Node 22 or 24. Start in this project directory. Keep the private pack outside Git. The setup command creates a new sandbox tenant and writes a local .env once. Read OPS_PASSWORD there to sign in. Do not share that file.
@@ -57,9 +61,9 @@ One worker only. Shipment and contact locks, scheduler and rolling rate budget a
 |TMS_BASE_URL|https://d2fx6o52qv8n2b.cloudfront.net per task. Pack README names d1koyi9gmfyw6w.cloudfront.net. See docs/tms_notes.md.|
 |DATABASE_URL|Defaults to sqlite:///pilot.db. PostgreSQL uses psycopg.|
 |JOBS, OUTREACH_LIMIT|Jobs default true. Automatic case cap defaults to 10 per tenant. Use 0 for unlimited. Remove cap only for an approved rollout.|
-|REMINDER_MINUTES|30 by default. One reminder after this delay, desk after another interval. Checked every 30 seconds.|
+|REMINDER_MINUTES|30 by default. One reminder after this delay, desk after another interval. The worker checks its local timer every 30 seconds.|
 |WEBHOOK_SECRET|Optional random secret. Register the HTTPS URL ending in /api/webhooks/{secret} via POST /v1/webhooks with a JSON url field and tenant bearer auth. Notifications trigger a fresh open-feed poll. Keep URLs out of logs.|
-|ENABLE_EVAL_HOOKS|Only literal true enables the grader routes. Enabled by setup and Render blueprint. Disable outside grading.|
+|ENABLE_EVAL_HOOKS|Only literal true enables the grader routes. Enabled for this pilot. Disable outside grading.|
 |GEMINI_API_KEY|Optional Gemini 3.1 Flash-Lite classification of unclear messages. Missing key, exhausted quota or invalid output falls back to clarification and ops.|
 |INPUT_INR_PER_M, OUTPUT_INR_PER_M, MESSAGE_INR|INR per million input or output tokens and per outbound message. Unpriced spend shows a dash. No vendor rates assumed.|
 |APP_URL|Smoke tests default to http://localhost:8000. Set to your trusted deployed origin to repeat there.|
@@ -97,16 +101,19 @@ The smoke tests need a running service. They create sandbox shipments and the fi
 
 See docs/evaluation.txt for breakdowns. These are in-sample regression results. Only 130 supplied turn sequences are distinct. The harness uses Monday 21 Dec 2026 IST, a stub PIN service rejecting 999999, no LLM, simulated successful writes and a reminder clock. It compares requested action and applicable fields, including malformed PIN rejection. It does not assess linguistic quality or hidden cases. Tests separately exercise network faults and persistence. The dashboard reports (model token spend + outbound message spend) / cases with accepted rescue actions. True cost per incremental delivery requires final outcomes and a control group.
 
-## Manual Render deployment with external PostgreSQL
+## Railway deployment with Neon
 
-1. Provision a dedicated free PostgreSQL database outside Render, ideally in Singapore. Copy the TLS connection URI privately. Use a stable Fernet APP_KEY across deployments so pending writes remain readable.
-2. In Render select New Web Service and Public Git Repository. Use https://github.com/Anky72/India-AI-open, branch main, Docker, Singapore, Free ($0), one instance. Leave the root directory blank. Set Health Check Path to /health. Use the manual web service form only. Do not provision any other Render resources.
-3. In private environment variables set DATABASE_URL to the external PostgreSQL URI, plus APP_KEY, OPS_PASSWORD, TMS_API_KEY, ENABLE_EVAL_HOOKS=true and OUTREACH_LIMIT=10. Never commit credentials. The container runs Alembic before startup. When RENDER=true the server refuses to use SQLite.
-4. Verify /health, sign in, create a test chat, then run both smoke scripts with APP_URL set to the trusted service origin. Use the same OPS_PASSWORD and sandbox key locally. Public Git deployments may need a manual deploy after each push.
+1. In a Railway project add the public GitHub source https://github.com/Anky72/India-AI-open on main. Select the root Dockerfile and one replica. Use the existing Neon Free database, with its pooled TLS connection string in DATABASE_URL. Do not provision a second database.
+2. Set APP_KEY, OPS_PASSWORD and TMS_API_KEY privately using the configuration table. Keep APP_KEY stable across restarts. Set PORT=8000, ENABLE_EVAL_HOOKS=true, OUTREACH_LIMIT=10, REMINDER_MINUTES=30 and JOBS=true. Add GEMINI_API_KEY from an unbilled project for model fallback. Generate a Railway domain on port 8000. Never commit secrets.
+3. Deploy latest commit and verify the active revision and /health. Run APP_URL=https://india-ai-open-production.up.railway.app python smoke.py with a private sandbox TMS_API_KEY. It schedules a synthetic shipment.
+4. Monitor Railway Usage and Neon Usage. Trial credit is $5 once for up to 30 days. Railway Free provides $5 monthly, 1 vCPU and 0.5 GB per service. Requests wake sleeping services after 5–10 minutes of outbound inactivity. Exhausting credits can stop service. See [Railway limits](https://docs.railway.com/pricing/free-plan) and [Neon pricing](https://neon.com/pricing). Open dashboards, requests, polls and retries may keep compute awake. A sleeping worker cannot guarantee on-time reminders.
+5. While running, the single worker caches the earliest pending deadline. It refreshes from Postgres at startup, on work changes, when due and at least every 30 minutes while awake. Automatic polling stops after detecting the configured outreach cap until restart. Eval requests remain independent.
+
+Run `python -m pytest tests/test_round40.py -k 'test_round['` for the 40-message rules-only set. It scored 9/40 before and 40/40 after tuning. The separate eval/live50.tsv fixture contains language, reason, expected outcome and pipe-separated turns. Compare the proposed outcome and shipment timeline, including duplicates, before counting a pass.
 
 ### Restart behaviour
 
-Case JSON stores the absolute reminder deadline, its original delay, the sent timestamp and the escalation deadline. The chat message and transition commit together. A reply or takeover cancels the deadline. The write_intent table holds payload, idempotency key, status, attempts and next retry time. A process restart preserves all of these in PostgreSQL. A startup sweep and subsequent 30-second sweeps recover overdue work. The free service can sleep, so reminders and retries can run late until a request wakes it. No paid worker, scheduled service or disk is required.
+Case JSON stores the absolute reminder deadline, its original delay, the sent timestamp and the escalation deadline. The chat message and transition commit together. A reply or takeover cancels the deadline. The write_intent table holds payload, idempotency key, status, attempts and next retry time. A process restart preserves all of these in PostgreSQL. Startup and deadline-driven sweeps recover overdue work. The free service can sleep, so reminders and retries can run late until a request wakes it. No paid worker, scheduled service or disk is required.
 
 Run python -m pytest tests/test_persistence.py against local SQLite or set TEST_POSTGRES_URL to a **dedicated empty test database** after migrating it. Never run this test against a live database. It creates synthetic cases and simulates an acknowledged return in a separate process.
 
@@ -114,7 +121,7 @@ Grader endpoints are POST /api/eval/conversations with awb and tms_api_key, then
 
 ## Boundaries
 
-- No public deployment verified here. Docker, hosted Postgres, webhook registration, third-party model calls and live scheduling under load still need validation. No outbound voice. No final-delivery feed verified.
+- Webhook registration and scheduling under sustained load still need validation. No outbound voice. No final-delivery feed verified.
 - This is a WhatsApp-style web channel. Distribute links through a trusted channel. No WhatsApp provider, automated link dispatch or delivery receipts. A human can send chat messages, but courier corrections outside the bot require the TMS.
 - Templates need native review. Rules are conservative and incomplete for free-form dates, mixed intent, cross-city moves and landmarks. Confirmations, abuse and opt-out rules need continued adversarial testing.
 - Protect the database. Conversation history and intent payloads contain customer-provided data. Application access logs are disabled in the provided commands. Configure host redaction, retention, SSO, access controls, ingress quotas and isolation of grading traffic before production. The shared desk password is for this sandbox only. Human message filters cannot guarantee compliance.
