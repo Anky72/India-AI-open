@@ -18,7 +18,7 @@ from sqlalchemy import func, and_, or_, select
 from .db import Block, Case, Intent, Session, cipher, digest, locks
 from .flow import msg, opening, turn
 from .metrics import summary
-from .rules import offer
+from .rules import offer, options, today
 from .templates import languages
 from .tms import TMS, Conflict, Rejected, Unavailable, prepare, send
 
@@ -55,7 +55,7 @@ def check():
         raise HTTPException(404)
 
 
-def start(e, key, source="eval"):
+def start(e, key, source="eval", simulate=False):
     if not e or (source != "eval" and e.get("status") == "closed"):
         raise HTTPException(404)
     tenant = digest(key)
@@ -87,6 +87,8 @@ def start(e, key, source="eval"):
             if muted:
                 d["state"] = "opted_out"
             else:
+                if simulate and source == "demo":
+                    d["call"] = "ready"
                 d["reminder_delay"] = reminder_delay()
                 d["reminder_due"] = time.time() + d["reminder_delay"]
                 c.event("bot", text)
@@ -137,31 +139,38 @@ def respond(id, text):
         c = getcase(db, id)
         if db.get(Block, contact):
             return {"messages": []}
-        api = TMS(cipher().decrypt(c.secret.encode()).decode())
-        c.event("customer", text)
-        d = c.data
-        cancel_followup(d)
-        d["answered"] = True
-        answer, write = turn(d, text, api)
-        c.event("extraction", d["action"] + " · " + d["state"])
-        if d["state"] == "confirming":
-            c.event("confirmation requested", d["action"])
-        if write:
-            if write[0] == "opt-out":
-                db.add(Block(contact=contact))
-            c.event("confirmed", write[0])
-            try:
-                row = prepare(db, c, *write)
-                work_changed.set()
-                answer = finish(db, c, row, api) or answer
-            except Conflict:
-                d["state"] = "needs_ops"
-                c.event("conflicting pending write")
-                answer = msg(d, "help")
-        if answer:
-            c.event("bot", answer)
+        if c.data.get("call"):
+            end_call(c, "Customer replied")
+        answer = apply_turn(db, c, text)
         db.commit()
         return {"messages": [{"text": answer}] if answer else []}
+
+
+def apply_turn(db, c, text):
+    api = TMS(cipher().decrypt(c.secret.encode()).decode())
+    c.event("customer", text)
+    d = c.data
+    cancel_followup(d)
+    d["answered"] = True
+    answer, write = turn(d, text, api)
+    c.event("extraction", d["action"] + " · " + d["state"])
+    if d["state"] == "confirming":
+        c.event("confirmation requested", d["action"])
+    if write:
+        if write[0] == "opt-out":
+            db.add(Block(contact=c.contact))
+        c.event("confirmed", write[0])
+        try:
+            row = prepare(db, c, *write)
+            work_changed.set()
+            answer = finish(db, c, row, api) or answer
+        except Conflict:
+            d["state"] = "needs_ops"
+            c.event("conflicting pending write")
+            answer = msg(d, "help")
+    if answer:
+        c.event("bot", answer)
+    return answer
 
 
 @app.post("/api/eval/conversations")
@@ -194,6 +203,11 @@ def remind(c, now):
     if "reminded" in d:
         if now < d.get("escalation_due", d["reminded"] + delay):
             return
+        if d.get("call") == "waiting":
+            call_stage(c, "ringing")
+            return
+        if d.get("call"):
+            end_call(c, "No answer" if d["call"] == "ringing" else "No input")
         cancel_followup(d)
         d["state"] = "needs_ops"
         c.event("unanswered")
@@ -202,6 +216,10 @@ def remind(c, now):
         d.update(reminded=now, escalation_due=now + delay)
         c.event("reminder")
         c.event("bot", msg(d, "reminder"))
+        if d.get("call") == "ready":
+            d.update(call="waiting", escalation_due=now + 8)
+            c.event("Demo call", "Waiting after reminder")
+            work_changed.set()
 
 
 def maintenance():
@@ -413,6 +431,7 @@ def detail(id: str):
     with Session() as db:
         c = getcase(db, id)
         return dict(
+            call=c.data.get("call_result") or c.data.get("call"),
             events=c.data["events"],
             state=c.data["state"],
             blocked=bool(db.get(Block, c.contact)),
@@ -436,6 +455,8 @@ def manage(id: str, action: str, body: Text):
             "writing",
         ):
             cancel_followup(d)
+            if d.get("call"):
+                end_call(c, "Ops takeover")
             d.update(previous=d["state"], state="human_takeover")
             c.event("takeover")
         elif action == "release" and d["state"] == "human_takeover":
@@ -459,6 +480,7 @@ def manage(id: str, action: str, body: Text):
 
 
 class Demo(BaseModel):
+    simulate: bool = False
     reason: str
     language: str
 
@@ -481,7 +503,112 @@ def demo(body: Demo):
     )
     if body.language == "hinglish":
         event["customer"]["preferred_language"] = "hinglish"
-    return start(event, key, "demo")
+    return start(event, key, "demo", body.simulate)
+
+
+class CallKey(BaseModel):
+    key: str
+    stage: str
+
+
+def end_call(c, result):
+    d = c.data
+    d.pop("call", None)
+    d.pop("escalation_due", None)
+    d["call_result"] = result
+    c.event("Demo call", result)
+
+
+def call_stage(c, stage):
+    c.data["call"] = stage
+    c.data["escalation_due"] = time.time() + (40 if stage == "ringing" else 75)
+    c.event("Demo call", stage)
+    work_changed.set()
+
+
+@app.post("/api/chat/{id}/call")
+def demo_call(id: str, body: CallKey):
+    with Session() as db:
+        x = getcase(db, id)
+        contact = x.contact
+        shipment = digest(x.tenant, x.awb)
+    with locks[shipment], locks[contact], Session() as db:
+        c = getcase(db, id)
+        d = c.data
+        stage = d.get("call")
+        k = body.key
+        now = time.time()
+        if (
+            not stage
+            or stage != body.stage
+            or d["state"] != "started"
+            or d.get("answered")
+            or db.get(Block, contact)
+        ):
+            raise HTTPException(409)
+        if stage != "ready" and now >= d["escalation_due"]:
+            remind(c, now)
+        elif k == "tick":
+            return {"ok": True}
+        elif stage == "ready" and k == "start":
+            d["reminder_due"] = now
+            remind(c, now)
+        elif stage == "ringing" and k == "answer":
+            call_stage(c, "menu")
+        elif k == "end" and stage not in ("ready", "waiting"):
+            end_call(c, "Declined" if stage == "ringing" else "Hung up")
+            d["state"] = "needs_ops"
+        elif stage in ("ready", "waiting", "ringing"):
+            raise HTTPException(409)
+        elif k == "9" or (stage == "confirm" and k == "1"):
+            cmd = d.get("choice")
+            end_call(c, "Opted out" if k == "9" else "Confirmed")
+            if k == "9":
+                apply_turn(db, c, "STOP")
+            else:
+                apply_turn(db, c, cmd)
+                if d["state"] == "confirming":
+                    apply_turn(db, c, "👍")
+                if d["state"] not in ("resolved", "closed_refused"):
+                    d["state"] = "needs_ops"
+                d["call_result"] = d.get("outcome", "Needs review")
+                c.event("Demo result", d["call_result"])
+        elif stage == "menu" and k == "1":
+            d["dates"] = options(today())
+            call_stage(c, "date")
+        elif (
+            stage == "date" and k in ("1", "2", "3", "4") and int(k) <= len(d["dates"])
+        ):
+            d["chosen_day"] = d["dates"][int(k) - 1]
+            call_stage(c, "slot")
+        elif (stage == "menu" and k == "2") or (
+            stage == "slot" and k in ("1", "2", "3")
+        ):
+            if stage == "menu":
+                d["choice"] = {
+                    "en": "cancel",
+                    "hi": "रद्द",
+                    "ta": "ரத்து",
+                    "hinglish": "wapas karo",
+                }[d["lang"]]
+                d["english"] = msg({"lang": "en"}, "rto")
+                d["readback"] = msg(d, "rto")
+            else:
+                slot = ["morning", "afternoon", "evening"][int(k) - 1]
+                d["choice"] = d["chosen_day"] + " " + msg(d, slot)
+                d["english"] = msg(
+                    {"lang": "en"}, "reattempt", d["chosen_day"] + " " + slot
+                )
+                d["readback"] = msg(d, "reattempt", d["choice"])
+            call_stage(c, "confirm")
+            c.event("Call readback", d["readback"])
+        elif stage == "confirm" and k == "0":
+            call_stage(c, "menu")
+        else:
+            raise HTTPException(409)
+        db.commit()
+        work_changed.set()
+        return {"ok": True}
 
 
 @app.get("/api/chat/{id}")
@@ -489,6 +616,13 @@ def chat(id: str):
     with Session() as db:
         c = getcase(db, id)
         return dict(
+            call=c.data.get("call"),
+            lang=c.data["lang"],
+            dates=c.data.get("dates", []),
+            readback=c.data.get("readback"),
+            english=c.data.get("english"),
+            result=c.data.get("call_result"),
+            due=c.data.get("escalation_due"),
             brand=c.data["brand"],
             awb=c.awb,
             blocked=bool(db.get(Block, c.contact)),
