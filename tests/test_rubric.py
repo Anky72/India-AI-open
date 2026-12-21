@@ -141,10 +141,10 @@ def test_desk_prices(monkeypatch):
         ("INPUT_INR_PER_M", "OUTPUT_INR_PER_M", "MESSAGE_INR"), ("100", "200", "0.3")
     ):
         monkeypatch.setenv(k, v)
-    assert summary(cases)["Est. ₹ / rescue"] == "₹0.50"
+    assert summary(cases)["Est. production / rescue"] == "₹0.50"
     assert summary(cases)["Median to resolve"] == "2.0 min"
-    monkeypatch.delenv("MESSAGE_INR")
-    assert summary(cases)["Est. ₹ / rescue"] == "—"
+    monkeypatch.setenv("MESSAGE_INR", "invalid")
+    assert summary(cases)["Est. production / rescue"] == "—"
 
 
 def test_brand_examples():
@@ -181,3 +181,32 @@ def test_repeat_after_resolution(approval):
     d.update(state="resolved", outcome="reattempt")
     assert play(d, approval) == ("", None)
     assert d["state"] == "resolved"
+
+
+def test_cost_breakdown(monkeypatch):
+    from types import SimpleNamespace
+    from app.metrics import summary
+
+    for k in ("INPUT_INR_PER_M", "OUTPUT_INR_PER_M", "MESSAGE_INR", "PILOT_SPEND_INR"):
+        monkeypatch.delenv(k, raising=False)
+
+    def event(kind, t):
+        return dict(kind=kind, at=t)
+
+    d = state()
+    d.update(
+        input_tokens=1000000,
+        output_tokens=1000000,
+        outcome="address",
+        events=[event("bot", 1), event("customer", 2)]
+        + [event("bot", 3)] * 1001
+        + [event("ops", 90000), event("customer", 3000000), event("bot", 3000001)],
+    )
+    costs = {}
+    result = summary([SimpleNamespace(data=d, created=0)], costs)
+    assert result["Actual pilot cost"] == "₹0.00"
+    assert costs["billable"] == 3 and costs["free"] == 1001
+    assert result["Est. production / rescue"] == "₹161.77"
+    monkeypatch.setenv("PILOT_SPEND_INR", "2.5")
+    assert summary([])["Actual pilot cost"] == "₹2.50"
+    assert summary([])["Est. production / rescue"] == "—"
