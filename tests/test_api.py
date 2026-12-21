@@ -177,3 +177,62 @@ def test_skip_idle_and_wake_on_commit(client, monkeypatch):
     m.scheduled_maintenance()
     with m.Session() as db:
         assert "reminded" in m.getcase(db, id).data
+
+
+@pytest.mark.parametrize(
+    "finish,path",
+    [
+        ("1", "reattempt"),
+        ("2", "rto"),
+        ("9", "opt-out"),
+        ("end", None),
+        ("silent", None),
+        ("reply", None),
+        ("take", None),
+    ],
+)
+def test_simulated_call(client, finish, path):
+    c, w = client
+    c.headers["Authorization"] = "Bearer test"
+    id = c.post(
+        "/api/demo", json=dict(reason="CUSTOMER_REFUSED", language="en", simulate=True)
+    ).json()["conversation_id"]
+    chat = "/api/chat/" + id
+
+    def key(k, stage):
+        return c.post(chat + "/call", json=dict(key=k, stage=stage))
+
+    def due():
+        with m.Session() as db:
+            x = m.getcase(db, id)
+            x.data["escalation_due"] = 0
+            x.event("clock")
+            db.commit()
+        m.maintenance()
+
+    assert key("start", "ready").is_success
+    assert key("start", "ready").status_code == 409
+    if finish == "reply":
+        c.post(chat, json=dict(text="tomorrow"))
+    if finish == "take":
+        c.post("/api/ops/" + id + "/take", json=dict(text="take"))
+    due()
+    if finish in ("reply", "take"):
+        assert key("answer", "ringing").status_code == 409
+    else:
+        assert key("answer", "ringing").is_success
+        if finish == "silent":
+            due()
+        else:
+            assert key(finish, "menu").is_success
+        if finish == "1":
+            assert key("1", "date").is_success
+            assert key("2", "slot").is_success
+        if finish in ("1", "2"):
+            assert not w
+            assert key("1", "confirm").is_success
+            assert key("1", "confirm").status_code == 409
+        if not path:
+            assert c.get("/api/ops/" + id).json()["state"] == "needs_ops"
+    assert w == (["shipments/demo/" + path] if path else [])
+    assert key("answer", "ringing").status_code == 409
