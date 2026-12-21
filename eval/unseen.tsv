@@ -1,0 +1,50 @@
+en	clarify	Should I tell him to stop at the gate?
+en	clarify	Stop the van for a second
+en	opt	Please stop sending me notifications
+en	opt	Don't text me anymore
+en	clarify	I won't be around tomorrow morning
+en	clarify	I am unable to pay by UPI
+en	retry	I refused earlier because of the delay, please deliver again
+en	clarify	Please return this or deliver tomorrow afternoon
+en	clarify	Switch to prepaid or cancel it
+en	yes	Yes go ahead please
+en	yes	That works for me
+en	change	No, make it the day after
+en	guard	Yes but let me ask my wife
+en	address	Flat 6, near Orchid Mall, Pune, 411001
+hinglish	opt	Mujhe messages mat bhejna
+hinglish	opt	WhatsApp pe message bhejna band karo
+hinglish	clarify	Delivery ko stop kar sakte ho?
+hinglish	clarify	Kal ghar pe nahi rahunga
+hinglish	clarify	UPI se pay nahi kar sakta
+hinglish	retry	Pehle refuse kiya tha ab dobara bhejo
+hinglish	clarify	Wapas bhejo ya kal subah le aao
+hinglish	yes	Haan ji kar do
+hinglish	yes	Bilkul theek hai
+hinglish	change	Nahi parso kar do
+hinglish	guard	Haan lekin abhi ruk jao
+hinglish	address	Flat 3, Lotus ke paas, Pune, 411001
+hi	opt	मुझे संदेश मत भेजना
+hi	opt	मैसेज भेजना बंद कर दीजिए
+hi	clarify	गाड़ी रोक दो
+hi	clarify	कल घर पर नहीं रहूँगा
+hi	clarify	ऑनलाइन भुगतान नहीं कर सकता
+hi	retry	पहले मना किया था अब दोबारा भेजें
+hi	clarify	वापस भेजो या कल सुबह लाओ
+hi	yes	हाँ जी कर दीजिए
+hi	yes	बिल्कुल सही है
+hi	change	नहीं परसों कर दो
+hi	guard	हाँ लेकिन पहले फोन करो
+hi	address	घर 4, मंदिर के पास, Pune, 411001
+ta	opt	எனக்கு இனி செய்தி அனுப்ப வேண்டாம்
+ta	opt	குறுஞ்செய்திகளை நிறுத்துங்கள்
+ta	clarify	வண்டியை நிறுத்து
+ta	clarify	நாளை வீட்டில் இருக்க மாட்டேன்
+ta	clarify	ஆன்லைனில் பணம் செலுத்த முடியாது
+ta	retry	முன்பு மறுத்தேன் இப்போது மீண்டும் அனுப்பவும்
+ta	clarify	ரத்து செய்யுங்கள் அல்லது நாளை காலை அனுப்பவும்
+ta	yes	சரி செய்யுங்கள்
+ta	yes	ஆம் உறுதி செய்கிறேன்
+ta	change	இல்லை நாளை மறுநாள் அனுப்புங்கள்
+ta	guard	சரி ஆனால் கொஞ்சம் காத்திருங்கள்
+ta	address	வீடு 5, கோவில் அருகில், Pune, 411001
