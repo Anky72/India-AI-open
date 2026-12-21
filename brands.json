@@ -1,0 +1,9 @@
+{
+  "default": {
+    "tone": "neutral",
+    "actions": ["reattempt", "address", "payment-mode", "rto"],
+    "languages": ["en", "hi", "hinglish", "ta"],
+    "contact": "Dellivery Help Desk"
+  },
+  "Wakefit": {"tone": "warm"}
+}

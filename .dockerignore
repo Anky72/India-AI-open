@@ -1,0 +1,9 @@
+.git
+.env*
+*.db*
+pack
+upload
+web/node_modules
+web/dist
+**/__pycache__
+.codex
