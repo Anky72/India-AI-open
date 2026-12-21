@@ -18,6 +18,7 @@ TEXT = {
     "done": "Confirmed. We’ve updated the delivery system.",
     "hold": "Request noted, still unconfirmed. Our team will check it.",
     "help": "I’m passing this to our delivery team.",
+    "clarify_stop": "Do you want to stop messages or change the delivery? Reply STOP to stop messages.",
     "redirect": "I can help with delivery, payment or a return. What would you like?",
     "no_promise": "I can’t offer refunds, discounts or free delivery. Try again or return the order?",
     "close_politely": "I’ll close this chat. For help, contact {value}.",
@@ -50,6 +51,7 @@ confirm| Haan ya nahi likhein.| हाँ या नहीं लिखें।
 done|Confirm ho gaya. System update kar diya hai.|पुष्टि हो गई। सिस्टम अपडेट हो गया है।|உறுதி செய்யப்பட்டது. விவரங்கள் புதுப்பிக்கப்பட்டன.
 hold|Request mili, abhi confirm nahi hui. Team check karegi.|अनुरोध मिला पर पुष्टि बाकी है। टीम जाँच करेगी।|கோரிக்கை கிடைத்தது. இன்னும் உறுதியாகவில்லை. குழு சரிபார்க்கும்.
 help|Hamari team madad karegi.|हमारी टीम मदद करेगी।|எங்கள் குழு உதவும்.
+clarify_stop|Messages band karne hain ya delivery badalni hai? Messages band karne ke liye STOP likhein.|संदेश रोकने हैं या डिलीवरी बदलनी है? संदेश रोकने के लिए STOP लिखें।|செய்திகளை நிறுத்த வேண்டுமா அல்லது டெலிவரியை மாற்ற வேண்டுமா? செய்திகளை நிறுத்த STOP என அனுப்பவும்.
 redirect|Delivery, payment ya return mein madad chahiye?|डिलीवरी, भुगतान या वापसी में मदद चाहिए?|டெலிவரி, பணம் அல்லது திருப்பி அனுப்ப உதவி வேண்டுமா?
 no_promise|Refund, discount ya free delivery nahi de sakte. Dobara aayein ya return karein?|रिफंड, छूट या मुफ़्त डिलीवरी नहीं दे सकते। फिर आएँ या वापस भेजें?|பணத்தைத் திருப்பவோ சலுகை அல்லது இலவச டெலிவரி வழங்கவோ முடியாது. மீண்டும் வரவா அல்லது திருப்பி அனுப்பவா?
 close_politely|Chat band kar rahe hain. Madad ke liye {value}.|चैट बंद कर रहे हैं। मदद के लिए {value}।|உரையாடலை முடிக்கிறோம். உதவிக்கு {value}.

@@ -7,9 +7,9 @@ from collections import defaultdict, deque
 from urllib.parse import quote
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import select
 
-from .db import Intent, digest
+from .db import Case, Intent, digest
 
 logging.getLogger("httpx").disabled = True
 
@@ -46,9 +46,11 @@ class Gate:
                     limit = 24 if background else 30
                     wait = max(
                         self.pause - now,
-                        self.times[-limit] + 60 - now
-                        if len(self.times) >= limit
-                        else 0,
+                        (
+                            self.times[-limit] + 60 - now
+                            if len(self.times) >= limit
+                            else 0
+                        ),
                     )
                     if wait >= end - now:
                         raise Unavailable
@@ -160,15 +162,20 @@ def prepare(db, c, action, payload):
         if existing.case != c.id or existing.payload != payload:
             raise Conflict
         return existing
-    revision = 1 + (
-        db.scalar(
-            select(func.max(Intent.revision)).filter_by(
-                shipment=shipment, action=action, status="ok"
-            )
-        )
-        or 0
+    ndr = c.data.get("ndr_id", c.ndr)
+    latest = db.scalar(
+        select(Intent)
+        .filter_by(shipment=shipment, action=action, status="ok")
+        .order_by(Intent.revision.desc())
+        .limit(1)
     )
-    key = digest(c.tenant, c.ndr, action, payload, revision)
+    if latest and latest.payload == payload:
+        original = db.get(Case, latest.case)
+        if original and original.data.get("ndr_id", original.ndr) == ndr:
+            c.event("already applied", action)
+            return latest
+    revision = latest.revision + 1 if latest else 1
+    key = digest(c.tenant, ndr, action, payload, revision)
     row = db.get(Intent, key)
     if not row:
         row = Intent(

@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 from . import rules as r
-from .provider import extract
+from .provider import extract, private_terms
 from .templates import fallback, hello, msg
 from .tms import Rejected, Unavailable
 
@@ -14,6 +14,7 @@ def opening(event):
     lang = event["customer"]["preferred_language"]
     d = dict(
         events=[],
+        private_terms=private_terms(event),
         reason=event["reason_code"],
         brand=event["brand"],
         city=event["address"]["city"],
@@ -41,7 +42,11 @@ def turn(d, text, api, now=None):
         d.update(state=state, result=key)
         return msg(d, key, value), None
 
-    if re.search(r.stop, t):
+    def clarify(key="redirect"):
+        d.update(draft={}, action="")
+        return reply(key)
+
+    if "?" not in text and r.opt_out(t):
         d.update(state="opted_out", result="opt_out")
         return msg(d, "opt_out"), ("opt-out", {})
     if state in (
@@ -56,7 +61,13 @@ def turn(d, text, api, now=None):
         d["lang"] = d["languages"][0]
         return reply("help", state="needs_ops")
     choices = r.options(now)
-    if re.fullmatch(r.yes, t):
+    if re.search(r.abuse, t) and not r.schedule(t, now) and not re.search(r.refuse, t):
+        return reply(
+            "close_politely", d.get("contact", "Dellivery support"), "closed_refused"
+        )
+    if re.search(r.stop_word, t):
+        return clarify("clarify_stop")
+    if re.fullmatch(r.approval, t) and "?" not in text:
         if state == "confirming":
             if d["action"] == "reattempt" and d["draft"]["date"] not in choices:
                 return reply("date", ", ".join(choices))
@@ -72,40 +83,45 @@ def turn(d, text, api, now=None):
         return reply("no_promise")
     if re.search(r.offtopic, t):
         return reply("redirect")
+    t = r.clean(r.active_request(text.lower()))
     info = r.schedule(t, now)
-    action = ""
-    if re.search(
-        r"(?:don.t|do not|not|never) (cancel|return)|cancel mat|no prepaid|not online",
-        t,
+    actions, ambiguous = r.intents(t, info)
+    if ambiguous:
+        return clarify()
+    if (
+        state == "confirming"
+        and re.search(r"\b(?:but|unless|if|except|lekin|magar)\b|लेकिन|ஆனால்", t)
+        and not info
     ):
-        return reply("redirect")
-    if re.search(r.refuse, t) or (
-        re.fullmatch(r.no, t) and d["reason"] == "CUSTOMER_REFUSED"
+        return clarify()
+    if (
+        re.fullmatch(r.no, t)
+        and d["reason"] == "CUSTOMER_REFUSED"
+        and state == "started"
     ):
-        action = "rto"
-    elif re.search(r.pay, t):
-        action = "payment-mode"
-    elif info:
-        action = "reattempt"
-    elif re.search(r.abuse, t):
-        return reply(
-            "close_politely", d.get("contact", "Dellivery support"), "closed_refused"
+        actions.add("rto")
+    action = next(iter(actions), "")
+    if (
+        not action
+        and (d["action"] == "address" or d["reason"] == "ADDRESS_ISSUE")
+        and (
+            re.search(r"\d|ke paas|के पास|அருகில்", t) or d.get("result") == "landmark"
         )
-    elif (
-        d["action"] == "address"
-        or d["reason"] == "ADDRESS_ISSUE"
-        or re.search(r"address|flat |pin\s*code|near |landmark", t)
     ):
         action = "address"
     if not action:
-        guess = extract(t, d)
+        guess = extract(text, d)
         if guess and not guess.off_topic:
+            if guess.wants_prepaid and guess.intent not in ("unknown", "payment-mode"):
+                return clarify()
             if guess.intent != "unknown":
                 action = guess.intent
             if guess.wants_prepaid:
                 action = "payment-mode"
             if action == "reattempt":
                 info = r.schedule(guess.date_expression or "", now)
+                if info.get("conflict"):
+                    return clarify()
                 if guess.slot:
                     info["slot"] = guess.slot
             if not action and guess.abusive:
@@ -138,7 +154,7 @@ def turn(d, text, api, now=None):
         value = p["date"] + " " + msg(d, p["slot"])
     elif action == "address":
         old = p.copy()
-        r.address(text, p)
+        r.address(text, p, d["city"])
         d["miss"] = d.get("miss", 0) + 1 if old == p else 0
         if d["miss"] >= 2:
             return reply("help", state="needs_ops")

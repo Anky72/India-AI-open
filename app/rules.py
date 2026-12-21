@@ -23,7 +23,7 @@ def schedule(t, now):
         "",
         t,
     )
-    t = re.sub(r"(kal|parso|आज|कल|परसों|நாளை) (nahi|नहीं|வேண்டாம்)", "", t)
+    t = re.sub(r"(aaj|kal|parso|आज|कल|परसों|நாளை) (nahi|नहीं|வேண்டாம்)", "", t)
     matches = []
     for i, pattern in enumerate(days + week):
         for m in re.finditer(pattern, t):
@@ -31,20 +31,33 @@ def schedule(t, now):
             matches.append((m.end(), len(m[0]), str(now + timedelta(days=offset))))
     for m in re.finditer(r"\b\d{4}-\d\d-\d\d\b", t):
         matches.append((m.end(), 10, m[0]))
-    if matches:
-        result["date"] = max(matches)[2]
+    # Prefer the longest expression, including Tamil's two-word day after.
+    dates = {
+        v
+        for end, size, v in matches
+        if not any(
+            other_end - size2 <= end - size and other_end >= end and size2 > size
+            for other_end, size2, _ in matches
+        )
+    }
+    if len(dates) > 1:
+        result["conflict"] = True
+    elif dates:
+        result["date"] = dates.pop()
     if re.search(
         r"next (monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (?:[4-9]|[1-9]\d+) days|next week",
         t,
     ):
         result["date"] = "outside"
     times = [(m.start(), k) for k, p in slots.items() for m in re.finditer(p, t)]
+    if len({v for _, v in times}) > 1:
+        result["conflict"] = True
     if times:
         result["slot"] = max(times)[1]
     return result
 
 
-def address(text, p):
+def address(text, p, city=""):
     text = re.split(r"(?:[.।]\s+|full address:|address is |^it is )", text, flags=re.I)[
         -1
     ].strip()
@@ -62,6 +75,11 @@ def address(text, p):
             p["pincode"] = v
         else:
             p["bad"] = v
+    if city:
+        # Strip only a trailing city component, preserving names like "Pune Station".
+        text = re.sub(
+            r"(?:,\s*|\s+)" + re.escape(city.strip()) + r"\s*$", "", text, flags=re.I
+        )
     tail = re.search(r"(?:^|,\s*)([^,]+?)\s+(?:ke paas|के पास|அருகில்)$", text, re.I)
     if tail:
         p["landmark"] = tail[1].strip()
@@ -78,7 +96,6 @@ def address(text, p):
 
 yes = r"yes|yeah|yep|ok(?:ay)?|confirm(?:ed)?|correct|sure|y"
 no = r"no|nope|n"
-stop = r"^stop\b|unsubscribe|opt[ -]out|do not contact|don.t contact|no more messages|don.t message|do not message|stop (?:messaging|sending)"
 refuse = r"cancel|return|refus|never ordered|didn.t order|not ordered|don.t want|do not want|send it back"
 pay = r"prepaid|online|upi|payment link|pay now"
 abuse = r"idiot|useless|stupid|fuck|asshole|moron"
@@ -87,13 +104,13 @@ offtopic = r"score|cricket|weather|joke|match|ignore previous"
 
 
 def clean(t):
-    return re.sub(r"[,!.?।]+", "", t.lower()).strip()
+    return re.sub(r"[,!.?।\s]+", " ", t.lower().replace("’", "'")).strip()
 
 
 days = [
     r"\b(today|aaj)\b|आज|இன்று",
     r"\b(tomorrow|tomm?or?ow|tmrw|tmr|kal)\b|कल|நாளை",
-    r"day after tomorrow|parso[nm]?|परसों?|நாளை மறுநாள்",
+    r"\bday after(?: tomorrow)?\b|parso[nm]?|परसों?|நாளை மறுநாள்",
 ]
 week = [
     a + "|" + b
@@ -117,7 +134,6 @@ slots = {
 }
 yes += r"|yes (?:correct|please|confirm)|ha+n?(?: sahi hai| ji)?|ji haan|theek hai|हाँ(?: सही है)?|हां(?: सही है)?|सही है|ஆம்(?: சரி)?|சரி"
 no += "|nahi|nahin|नहीं|இல்லை"
-stop += r"|\bstop\b(?! wasting)|band karo|mat bhej|बंद कर|मत भेज|रोक दो|நிறுத்த|செய்தி அனுப்ப வேண்டாம்"
 refuse += "|nahi chahiye|wapas|nahi kiya|नहीं चाहिए|वापस|रद्द|ऑर्डर नहीं|வேண்டாம்|திருப்பி|ரத்து|ஆர்டர் செய்யவில்லை|did not order"
 pay += "|ऑनलाइन|यूपीआई|ஆன்லை|யுபிஐ"
 offer += "|छूट|रिफंड|मुफ्त|தள்ளுபடி|இலவச"
@@ -143,3 +159,127 @@ def language(text, current):
     ):
         return "en"
     return current
+
+
+# Consent is a whole utterance, never a substring or an LLM decision.
+approval = (
+    rf"(?:{yes}|absolutely|sounds good|that works(?: for me)?|works for me|go ahead|"
+    r"i confirm|please proceed|do it|bilkul|ji|हाँ जी|हां जी|बिल्कुल|ठीक है|சரி|நிச்சயமாக)"
+    r"(?:\s+(?:please|thanks|thank you|go ahead|proceed|do it|book it|confirm it|"
+    r"sounds good|that works(?: for me)?|that(?:'s| is) correct|please do|bilkul|that's fine|that is fine|ok|sure|ji|kar do|kardo|theek hai|"
+    r"जी|कर दो|कर दीजिए|सही है|ठीक है|செய்யுங்கள்|உறுதி செய்கிறேன்))*"
+)
+
+stop_word = r"\bstop\b|\bunsubscribe\b|\bopt[ -]?out\b|band kar|mat bhej|बंद कर|मत भेज|रोक दो|நிறுத்த"
+contact_stop = (
+    r"\bstop (?:contacting|messaging|texting|calling|sending (?:me )?(?:messages?|texts?|notifications?))\b|"
+    r"\b(?:do not|don't|dont|never) (?:contact|message|text|call) me\b|"
+    r"\bno more (?:messages|texts|notifications)\b|"
+    r"(?:messages?|msgs?|sms|whatsapp|stop) (?:mujhe )?(?:mat bhej|(?:bhejna )?band kar)|"
+    r"(?:मैसेज|संदेश|मेसेज)(?:ों)? (?:मत भेज|(?:भेजना )?बंद कर)|"
+    r"(?:செய்தி|மெசேஜ்)(?:களை)? (?:நிறுத்த|அனுப்ப வேண்டாம்)"
+)
+
+
+def opt_out(t):
+    if re.search(
+        r"\b(?:don't|dont|do not|not|never|can't) (?:want (?:you )?to )?(?:stop|unsubscribe|opt[ -]?out)|\b(?:if|unless|should|maybe|said|told|asked|yesterday|continue|or|how|why|meaning|example|what if)\b",
+        t,
+    ):
+        return False
+    return bool(
+        re.fullmatch(
+            r"(?:(?:please|pls|kindly) )?(?:stop|unsubscribe|opt[ -]?out|நிறுத்து)(?: please)?",
+            t,
+        )
+        or (
+            re.search(contact_stop, t)
+            and not re.search(
+                r"\b(?:her|him|them|someone|you|others)\b",
+                re.sub(r"^can you |^could you ", "", t),
+            )
+        )
+    )
+
+
+retry = (
+    r"\b(?:retry|re-?attempt|re-?deliver|reschedule|try again|(?:send|bring|deliver|come|try)(?: (?:it|the parcel|my order))? again|"
+    r"(?:dobara|dubara|phir se|fir se) (?:bhej\w*|deliver\w*))\b|दोबारा|फिर से|மீண்டும்"
+)
+address_hint = r"\b(?:address|flat|pin\s*code|near|landmark|house number)\b|पता|முகவரி|के पास|அருகில்|ke paas"
+negative = (
+    r"\b(?:can't|cant|cannot|unable to|don't|dont|do not|not|never|won't|wont|didn't|did not|no)\s+"
+    r"(?:(?:want|wish|able) to |be |make (?:a |the )?|switch to |pay (?:by |via |using )?){0,3}"
+    r"(?:cancel|return|refus\w*|deliver|receive|accept|come|retry|send|home|at home|around|available|there|free|in town|pay|online|prepaid|upi|payment link)\b|"
+    r"\b(?:unavailable|out of town|away from home)\b|"
+    r"(?:upi|online|prepaid|ghar|available|cancel|return|घर|ऑनलाइन|यूपीआई|रद्द).{0,24}(?:nahi|nahin|mat |नहीं|मत )|"
+    r"(?:வீட்டில்|ஆன்லை).{0,32}(?:இல்லை|மாட்டேன்|முடியாது|வேண்டாம்)"
+)
+
+
+def intents(t, info):
+    """Return possible present actions and an ambiguity flag."""
+    again = bool(re.search(retry, t))
+    # A narrative about an earlier attempt does not request a return.
+    history = re.search(
+        r"\b(?:refused|declined|rejected)\b|(?:refuse|mana) kiya tha|मना किया था|மறுத்தேன்",
+        t,
+    )
+    if history and again:
+        t = re.sub(r"\b(?:refused|declined|rejected)\b|refuse kiya tha", "", t)
+    actions = set()
+    if re.search(refuse, t):
+        actions.add("rto")
+    if re.search(pay, t):
+        actions.add("payment-mode")
+    if again or info:
+        actions.add("reattempt")
+    if re.search(address_hint, t):
+        actions.add("address")
+    current = re.sub(
+        r"\bghar (?:pe |par )?nahi (?:tha|thi|the)\b|घर पर नहीं (?:था|थी|थे)", "", t
+    )
+    positive = re.sub(r"\b(?:don't|do not|never) want\b", "", t)
+    competing = (
+        "rto" in actions
+        and re.search(
+            r"\b(?:deliver|keep|accept|receive|want) (?:it|this|the order|my order|the parcel)\b|"
+            r"\b(?:or|instead|but)\b|या फिर|அல்லது",
+            positive,
+        )
+    ) or (
+        "payment-mode" in actions
+        and re.search(r"\b(?:cash|cod)\s+or\b|\bor (?:pay )?(?:cash|cod)\b", t)
+    )
+    ambiguous = bool(
+        competing
+        or info.get("conflict")
+        or len(actions) > 1
+        or re.search(negative, current)
+    )
+    if (
+        history
+        and not again
+        and re.search(r"because|earlier|yesterday|last time|previously", t)
+    ):
+        ambiguous = True
+    return actions, ambiguous
+
+
+def active_request(text):
+    """Separate a past refusal explanation from a subsequent retry request."""
+    history = re.search(
+        r"\b(?:refused|declined|rejected)\b|मना किया था|மறுத்தேன்", text
+    )
+    if not history:
+        return text
+    parts = re.split(
+        r"[,;.!।]|\b(?:but|now|instead|ab)\b|अब|இப்போது", text[history.end() :]
+    )
+    if (
+        len(parts) > 1
+        and re.search(retry, " ".join(parts[1:]))
+        and not re.search(r"\b(?:cancel|return)\b", parts[0])
+    ):
+        return text[: history.start()] + " " + " ".join(parts[1:])
+    return text

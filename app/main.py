@@ -55,15 +55,19 @@ def check():
 
 
 def start(e, key, source="eval"):
-    if not e or e.get("status") == "closed":
+    if not e or (source != "eval" and e.get("status") == "closed"):
         raise HTTPException(404)
     tenant = digest(key)
     contact = digest(tenant, e["customer"]["phone"])
     with locks[contact], Session() as db:
         c = db.scalar(select(Case).filter_by(tenant=tenant, ndr=e["ndr_id"]))
         muted = db.get(Block, contact)
-        if not c:
+        if not c or source == "eval":
+            # Keep one canonical row for poll deduplication. Replay sessions
+            # have separate storage IDs but share the real NDR for writes.
+            storage_id = e["ndr_id"] if not c else "eval:" + secrets.token_hex(24)
             d, text = opening(e)
+            d["ndr_id"] = e["ndr_id"]
             d.update(
                 source=source,
                 attempt=e.get("attempt_no"),
@@ -71,7 +75,7 @@ def start(e, key, source="eval"):
             )
             c = Case(
                 tenant=tenant,
-                ndr=e["ndr_id"],
+                ndr=storage_id,
                 awb=e["awb"],
                 contact=contact,
                 secret=cipher().encrypt(key.encode()).decode(),
@@ -88,11 +92,13 @@ def start(e, key, source="eval"):
             db.commit()
         return dict(
             conversation_id=c.id,
-            messages=[]
-            if muted
-            else [{"text": x["value"]} for x in c.data["events"] if x["kind"] == "bot"][
-                :1
-            ],
+            messages=(
+                []
+                if muted
+                else [
+                    {"text": x["value"]} for x in c.data["events"] if x["kind"] == "bot"
+                ][:1]
+            ),
         )
 
 
