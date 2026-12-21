@@ -110,3 +110,27 @@ def test_gemini_no_key_or_clear_intent(monkeypatch):
     play(d, "tomorrow morning")
     assert play(d, "yes")[1][0] == "reattempt"
     assert play(state(), "STOP")[1][0] == "opt-out"
+
+
+def test_gemini_diagnostics_exclude_payload(monkeypatch, caplog):
+    from app.provider import extract
+
+    monkeypatch.setenv("GEMINI_API_KEY", "private-test-key")
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *a, **kw: httpx.Response(
+            400,
+            json={
+                "error": {
+                    "message": "private-text",
+                    "details": [{"reason": "API_KEY_INVALID"}],
+                }
+            },
+        ),
+    )
+    assert extract("please switch to digital", {}) is None
+    assert "400" in caplog.text and "API_KEY_INVALID" in caplog.text
+    assert all(
+        x not in caplog.text for x in ["private-text", "private-test-key", "digital"]
+    )
