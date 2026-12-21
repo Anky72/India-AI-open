@@ -87,18 +87,18 @@ The smoke tests need a running service. They create sandbox shipments and the fi
 
 See docs/evaluation.txt for breakdowns. These are in-sample regression results. Only 130 supplied turn sequences are distinct. The harness uses Monday 21 Dec 2026 IST, a stub PIN service rejecting 999999, no LLM, simulated successful writes and a reminder clock. It compares requested action and applicable fields, including malformed PIN rejection. It does not assess linguistic quality or hidden cases. Tests separately exercise network faults and persistence. The dashboard reports (model token spend + outbound message spend) / cases with accepted rescue actions. True cost per incremental delivery requires final outcomes and a control group.
 
-## Publish and deploy
+## Manual Render deployment with external PostgreSQL
 
-The archive includes a Git bundle beside the source tree. To restore phase history, run the following from the extracted parent directory on a machine signed into GitHub CLI. Create a fresh public repository only after unlock. The bundle contains no pack or credentials.
+1. Provision a dedicated free PostgreSQL database outside Render, ideally in Singapore. Copy the TLS connection URI privately. Use a stable Fernet APP_KEY across deployments so pending writes remain readable.
+2. In Render select New Web Service and Public Git Repository. Use https://github.com/Anky72/India-AI-open, branch main, Docker, Singapore, Free ($0), one instance. Leave the root directory blank. Set Health Check Path to /health. Use the manual web service form only. Do not provision any other Render resources.
+3. In private environment variables set DATABASE_URL to the external PostgreSQL URI, plus APP_KEY, OPS_PASSWORD, TMS_API_KEY, ENABLE_EVAL_HOOKS=true and OUTREACH_LIMIT=10. Never commit credentials. The container runs Alembic before startup. When RENDER=true the server refuses to use SQLite.
+4. Verify /health, sign in, create a test chat, then run both smoke scripts with APP_URL set to the trusted service origin. Use the same OPS_PASSWORD and sandbox key locally. Public Git deployments may need a manual deploy after each push.
 
-```sh
-git clone rescue.bundle rescue-publish
-cd rescue-publish
-git remote remove origin
-gh repo create dellivery-ndr-rescue --public --source=. --remote=origin --push
-```
+### Restart behaviour
 
-In Render create a Blueprint from that repository and review render.yaml. Set APP_KEY, OPS_PASSWORD and TMS_API_KEY privately from setup. Check plan availability and costs before provisioning. Keep one web instance and one worker. Use an always-on service for timed follow-ups. Verify /health, sign in, create a chat, then run both smoke scripts with APP_URL set to the service origin. Use the same OPS_PASSWORD and sandbox key locally. Review logs with access logging disabled. Recheck after each deploy.
+Case JSON stores the absolute reminder deadline, its original delay, the sent timestamp and the escalation deadline. The chat message and transition commit together. A reply or takeover cancels the deadline. The write_intent table holds payload, idempotency key, status, attempts and next retry time. A process restart preserves all of these in PostgreSQL. A startup sweep and subsequent 30-second sweeps recover overdue work. The free service can sleep, so reminders and retries can run late until a request wakes it. No paid worker, scheduled service or disk is required.
+
+Run python -m pytest tests/test_persistence.py against local SQLite or set TEST_POSTGRES_URL to a **dedicated empty test database** after migrating it. Never run this test against a live database. It creates synthetic cases and simulates an acknowledged return in a separate process.
 
 Grader endpoints are POST /api/eval/conversations with awb and tms_api_key, then POST /api/eval/conversations/{conversation_id}/messages with text. Both return messages containing text. The first also returns conversation_id. A transport budget of 21 seconds bounds retry scheduling. Individual network stages have timeouts. Unconfirmed writes remain pending for the scheduler. Permanent 4xx errors go to ops.
 
