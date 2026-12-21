@@ -22,6 +22,16 @@ const reasons = {
   COD_NOT_READY: "Cash unavailable",
   CUSTOMER_REFUSED: "Refused",
 };
+const eventNames = {
+  received:"Failed delivery received", bot:"Agent message", customer:"Customer reply",
+  ops:"Operator message", extraction:"Detected action and state", intent:"Saved TMS request",
+  attempt:"TMS request attempt", http:"TMS HTTP error", uncertain:"Response lost or invalid",
+  retry:"Retry after backoff", "timeline match":"Already in shipment history?",
+  takeover:"Operator took control", released:"Automation resumed", unanswered:"No reply after reminder",
+  "payment-mode":"Payment change", rto:"Return to origin", reattempt:"New attempt", address:"Address update",
+  "Demo call":"Simulated call", "Demo result":"Simulation result",
+};
+const eventTitle = k => eventNames[k] || k.charAt(0).toUpperCase()+k.slice(1);
 const langs = { en: "English", hi: "हिन्दी", hinglish: "Hinglish", ta: "தமிழ்" };
 const label = (x) => reasons[x] || langs[x] || x.replaceAll("_", " ");
 const time = (x) =>
@@ -322,6 +332,7 @@ function Detail({ item, reload }) {
           <b>{item.awb}</b>
           <p className="text-xs text-slate-500">
             {item.brand} · {label(item.lang)}
+            {d.policy && <small>{d.policy.tone} · {d.policy.languages.map(label).join(", ")}<br/>{d.policy.actions.map(eventTitle).join(" · ")}</small>}
           </p>
         </div>
         <a
@@ -361,12 +372,17 @@ function Detail({ item, reload }) {
         <span className="ml-auto text-xs">IST</span>
       </div>
       {error}
+      {d.attention_reason && <div className="px-4 py-2 bg-amber-50 text-amber-900 text-sm">{d.attention_reason}</div>}
       {timeline ? (
         <div className="overflow-auto px-5">
+          {d.writes?.map((w,i)=><div key={i} className="py-2 text-sm">
+            {eventTitle(w.action)} · {w.status} · {w.attempts} submission cycles
+            {w.due && " · Next retry "+new Date(w.due*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST"}
+          </div>)}
           {d.events.map((x, i) => (
             <div key={i} className="border-t py-3 break-words">
               <time>{time(x.at)}</time>
-              <b>{x.kind}</b> &nbsp;{String(x.value)}
+              <b>{eventTitle(x.kind)}</b> &nbsp;{x.kind==="http" ? x.value+" · "+(x.value===429?"Rate limited":x.value>=500?"Server error":"Request rejected") : String(x.value)}
             </div>
           ))}
         </div>
@@ -398,7 +414,7 @@ function Demo({ done }) {
         }
       }}
     >
-      {Object.entries({ reason: reasons, language: langs }).map(([k, obj]) => (
+      {Object.entries({ reason: reasons, language: langs, brand: {"":"TMS brand","Mango Demo":"Mango · warm · EN/HI/Hinglish","Lotus Demo":"Lotus · neutral · TA/EN · no prepaid"} }).map(([k, obj]) => (
         <select name={k} key={k} aria-label={k}>
           {Object.entries(obj).map(([k, v]) => (
             <option key={k} value={k}>
@@ -482,8 +498,8 @@ function Desk({ exit }) {
           means a successful action including returns, rescued means an accepted
           slot, address or payment change. Scheduled counts slots. Delivery data
           is unavailable. Median runs from chat creation to the latest
-          successful resolution. Opt-outs count suppressed chats. Failed writes
-          include pending and rejected requests. Per rescue includes configured
+          successful resolution. Opt-outs count suppressed chats. Open errors
+          include pending and rejected requests. Estimated ₹ per rescue includes configured
           outbound message and model costs. A dash means missing data.
         </details>
         <div className="flex gap-2 flex-wrap mb-3">
@@ -550,6 +566,7 @@ function Desk({ exit }) {
                 </div>
                 <span className={c.attention ? "warn" : ""}>
                   {label(c.state)}
+                  {c.attention_reason && <small>{c.attention_reason}</small>}
                 </span>
               </button>
             ))}
