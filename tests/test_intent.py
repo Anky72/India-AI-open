@@ -10,7 +10,7 @@ from test_flow import play, state
         "I will not be home tomorrow",
         "can't pay online",
         "don't stop messaging me",
-        "stop by tomorrow evening",
+        "stop that delivery tomorrow evening",
         "Should I stop?",
         "please cancel and try again",
         "I want a return or a new address",
@@ -227,3 +227,9 @@ def test_pii_in_lowercase():
         x not in safe for x in "neha khan hillside arcade mumbai".split()
     )
     assert "anjali" not in mask("I'm anjali, can you come later?", d)
+
+
+def test_visit_not_optout():
+    d = state()
+    assert not play(d, "stop by tomorrow evening")[1]
+    assert d["action"] == "reattempt" and d["state"] == "confirming"

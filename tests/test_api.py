@@ -163,3 +163,17 @@ def test_parallel_replay_schedule(client):
     with ThreadPoolExecutor(2) as pool:
         assert len(set(pool.map(schedule, range(2)))) == 2
     assert w == ["shipments/order/reattempt"]
+
+
+def test_skip_idle_and_wake_on_commit(client, monkeypatch):
+    monkeypatch.setattr(m, "next_check", 0)
+    monkeypatch.setenv("REMINDER_MINUTES", "0")
+    m.scheduled_maintenance()
+    assert m.next_check > m.time.monotonic() + 600
+    with monkeypatch.context() as patch:
+        patch.setattr(m, "Session", lambda: pytest.fail("idle DB query"))
+        m.scheduled_maintenance()
+    id = m.start(m.TMS("dummy").lookup("fresh"), "dummy")["conversation_id"]
+    m.scheduled_maintenance()
+    with m.Session() as db:
+        assert "reminded" in m.getcase(db, id).data
