@@ -31,19 +31,13 @@ const time = (x) =>
     timeZone: "Asia/Kolkata",
   });
 const chatId = location.hash.slice(1);
-const operator = new URLSearchParams(location.search).has("ops");
-function demoSession() {
-  const id = sessionStorage.getItem("demo") || Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,"0")).join("");
-  sessionStorage.setItem("demo", id);
-  return "Demo " + id;
-}
 let password = "";
 async function api(path, data) {
   const r = await fetch("/api/" + path, {
     method: data ? "POST" : "GET",
     headers: {
       "Content-Type": "application/json",
-      Authorization: operator ? "Bearer " + password : demoSession(),
+      Authorization: "Bearer " + password,
     },
     body: JSON.stringify(data),
   });
@@ -67,7 +61,7 @@ function useLive(path) {
       .catch((e) => fail(e.message));
   effect(() => {
     load();
-    let id = setInterval(() => { if (!document.hidden) load(); }, 4000);
+    let id = setInterval(load, 4000);
     return () => clearInterval(id);
   }, [path]);
   return [data, load, error];
@@ -107,7 +101,7 @@ function Login({ enter }) {
         className="login"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (operator) password = e.target.password.value;
+          password = e.target.password.value;
           try {
             await api("ops");
             enter(true);
@@ -117,11 +111,11 @@ function Login({ enter }) {
         }}
       >
         <Headset size={34} color="#147365" />
-        <h2 className="text-3xl font-bold mt-6">{operator ? "Desk sign in" : "Explore the recovery desk"}</h2>
+        <h2 className="text-3xl font-bold mt-6">Desk sign in</h2>
         <p className="mb-8 mt-2 text-slate-500">
-          {operator ? "Review failed attempts and help customers." : "Create a sample shipment and try a customer conversation. Use fictional details only."}
+          Review failed attempts and help customers.
         </p>
-        {operator && <label>
+        <label>
           Operations password
           <input
             className="w-full mt-2 mb-4"
@@ -130,7 +124,7 @@ function Login({ enter }) {
             required
             autoComplete="current-password"
           />
-        </label>}
+        </label>
         <button className="w-full">
           Open workspace <ChevronRight size={17} />
         </button>
@@ -356,7 +350,7 @@ function Desk({ exit }) {
   const [d, load, error] = useLive("ops"),
     [filters, set] = state({}),
     [id, select] = state(""),
-    [demo, toggle] = state(!operator),
+    [demo, toggle] = state(false),
     [search, find] = state("");
   effect(() => {
     if (!id && d?.cases.length) select(d.cases[0].id);
@@ -373,7 +367,7 @@ function Desk({ exit }) {
       <header>
         <Logo />
         <span className="hidden sm:block text-slate-300">
-          / &nbsp; {operator ? "Operations" : "Demo workspace"}
+          / &nbsp; Operations
         </span>
         <button className="ml-auto" onClick={() => toggle(!demo)}>
           <Plus size={16} />
@@ -514,7 +508,6 @@ function App() {
     <Desk
       exit={() => {
         password = "";
-        sessionStorage.removeItem("demo");
         enter(false);
       }}
     />
