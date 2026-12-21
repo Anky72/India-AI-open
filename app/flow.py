@@ -77,7 +77,9 @@ def turn(d, text, api, now=None):
     if re.search(r.stop_word, stop_context):
         return clarify("clarify_stop")
     if (
-        re.fullmatch(r.confirm_extra if state == "confirming" else r.approval, t)
+        re.fullmatch(
+            r.confirm_extra if state in ("confirming", "resolved") else r.approval, t
+        )
         and "?" not in text
     ):
         if state == "confirming":
