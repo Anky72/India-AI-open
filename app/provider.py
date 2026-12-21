@@ -66,22 +66,31 @@ def mask(text, d=None):
         word = m[0]
         if known and digest(private["salt"], word.casefold()) in known:
             return " "
-        if word[0].isupper() and len(word) > 1:
+        if (
+            word[0].isupper()
+            and len(word) > 1
+            and not re.fullmatch(
+                r"never|not|no|don|won|can|could|would|should|didn|doesn|isn|aren|haven|hasn|mustn|wasn|weren|couldn|wouldn|shouldn|can[nt]|cannot|please|kindly|do|avoid|stop|send|bring|try|leave|deliver|tomorrow|today|yes|absolutely|later|maybe|still|only|sorry|thanks|will|we|my|you|mujhe|mat|nahi|nahin|kal|abhi|the|if|but|what|how|why|when",
+                word,
+                re.I,
+            )
+        ):
             return " "
         return word
 
-    # Drop location clauses rather than guessing where an unstructured
-    # address ends. Retain unrelated clauses in any supported language.
+    # Preserve polarity even when an address shares a clause with an instruction.
     text = re.sub(r"\S+@\S+|https?://\S+|\+?\d(?:[\s().-]*\d){6,}", " ", text)
     safe = []
+    polarity = r"\b(?:never|not|no|please|cannot|do|don['’]t|\w+n['’]t|mat|nahi|nahin)\b|नहीं|मत|வேண்டாம்|இல்லை|முடியாது"
     for clause in re.split(r"[,;.!?।\n]+", text):
         if (
             location.search(clause)
             or identity.search(clause)
             or re.search(r"\d", clause)
         ):
-            continue
-        clause = words.sub(redact, clause)
+            clause = " ".join(re.findall(polarity, clause, re.I))
+        else:
+            clause = words.sub(redact, clause)
         if words.search(clause):
             safe.append(" ".join(clause.split()))
     return ", ".join(safe)

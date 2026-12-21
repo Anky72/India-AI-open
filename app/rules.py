@@ -130,7 +130,7 @@ week = [
 slots = {
     "morning": "mornin[g]?|subah|subha|सुबह|காலை",
     "afternoon": "afternoon|dopahar|dopehar|दोपहर|மதியம்",
-    "evening": "evening|evning|after 5|shaam|sham|शाम|மாலை",
+    "evening": "evening|\\beve\\b|evning|after 5|shaam|sham|शाम|மாலை",
 }
 yes += r"|yes (?:correct|please|confirm)|ha+n?(?: sahi hai| ji)?|ji haan|theek hai|हाँ(?: सही है)?|हां(?: सही है)?|सही है|ஆம்(?: சரி)?|சரி"
 no += "|nahi|nahin|नहीं|இல்லை"
@@ -172,7 +172,11 @@ approval = (
 
 stop_word = r"\bstop\b|\bunsubscribe\b|\bopt[ -]?out\b|band kar|mat bhej|बंद कर|मत भेज|रोक दो|நிறுத்த"
 contact_stop = (
-    r"\bstop (?:contacting|messaging|texting|calling|sending (?:me )?(?:messages?|texts?|notifications?))\b|"
+    r"\b(?:do not|don't|never) send (?:me )?(?:any |more |any more )?(?:whatsapp )?(?:messages?|texts?|notifications?)\b|"
+    r"(?:messages?|msgs?|sms|whatsapp) (?:mat kar|mat kro|na kar)|"
+    r"(?:मैसेज|मेसेज|संदेश) (?:मत कर|न भेज|ना भेज)|"
+    r"(?:செய்தி|மெசேஜ்)(?:கள்|களை)? அனுப்பாத|"
+    r"\b(?:stop|quit) (?:contacting|messaging|texting|calling|sending (?:me )?(?:whatsapp )?(?:messages?|texts?|notifications?))\b|"
     r"\b(?:do not|don't|dont|never) (?:contact|message|text|call) me\b|"
     r"\bno more (?:messages|texts|notifications)\b|"
     r"(?:messages?|msgs?|sms|whatsapp|stop) (?:mujhe )?(?:mat bhej|(?:bhejna )?band kar)|"
@@ -283,3 +287,41 @@ def active_request(text):
     ):
         return text[: history.start()] + " " + " ".join(parts[1:])
     return text
+
+
+confirm_extra = (
+    rf"(?:{approval}|जी हाँ|ஆமாம்)(?:\s+(?:bhej (?:do|dena|dijiye)|भेज (?:दो|देना|दीजिए)|அனுப்புங்கள்|சரி|ji))*"
+    r"|👍[🏻-🏿]?\ufe0f?"
+)
+
+
+def wants_order(t):
+    return re.search(
+        r"\b(?:still )?want (?:it|this|the|my)|\bchahiye\b|चाहिए|வேண்டும்", t
+    ) and not re.search(
+        rf"{refuse}|{negative}|\b(?:not|no|never|nahi|but|or)\b|नहीं|இல்லை|मत", t
+    )
+
+
+def active_options(text):
+    # Exclude a rejected alternative only when another option follows.
+    parts = re.split(r"[,;।!]|\b(?:but|instead|lekin)\b|लेकिन|ஆனால்", text)
+    retained = []
+    for part in parts:
+        if (
+            re.search(pay, part)
+            and re.search(negative, part)
+            and not re.search(refuse, part)
+            and len(parts) > 1
+        ):
+            continue
+        retained.append(part)
+    t = clean(" ".join(retained))
+    if not t:
+        return clean(text)
+    period = "|".join(slots.values())
+    neg = r"(?:no\b|nahi\b|nahin\b|नहीं|வேண்டாம்|இல்லை|முடியாது)"
+    remaining = re.sub(rf"(?:{period})\s+{neg}", " ", t)
+    if re.search(period, remaining):
+        t = remaining
+    return clean(t)

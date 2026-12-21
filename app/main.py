@@ -2,6 +2,7 @@ import os
 import re
 import secrets
 import time
+from threading import Event
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -12,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, or_, select
+from sqlalchemy import func, and_, or_, select
 
 from .db import Block, Case, Intent, Session, cipher, digest, locks
 from .flow import msg, opening, turn
@@ -90,6 +91,7 @@ def start(e, key, source="eval"):
                 d["reminder_due"] = time.time() + d["reminder_delay"]
                 c.event("bot", text)
             db.commit()
+            work_changed.set()
         return dict(
             conversation_id=c.id,
             messages=(
@@ -150,6 +152,7 @@ def respond(id, text):
             c.event("confirmed", write[0])
             try:
                 row = prepare(db, c, *write)
+                work_changed.set()
                 answer = finish(db, c, row, api) or answer
             except Conflict:
                 d["state"] = "needs_ops"
@@ -274,13 +277,53 @@ def ingest(e, key):
         return True
 
 
+work_changed = Event()
+next_check = 0.0
+cap_reached = False
+
+
+def idle_seconds(deadline, now):
+    return 1800 if deadline is None else max(0, min(1800, deadline - now))
+
+
+def scheduled_maintenance():
+    # Single worker. A commit during a sweep leaves the flag set for the next tick.
+    global next_check
+    if not work_changed.is_set() and time.monotonic() < next_check:
+        return
+    work_changed.clear()
+    next_check = 0
+    maintenance()
+    with Session() as db:
+        retry = db.scalar(
+            select(func.min(Intent.due)).where(Intent.status == "pending")
+        )
+        reminder = db.scalar(
+            select(
+                func.min(
+                    func.coalesce(
+                        Case.data["escalation_due"].as_float(),
+                        Case.data["reminder_due"].as_float(),
+                        Case.created,
+                    )
+                )
+            ).where(Case.data["state"].as_string() == "started")
+        )
+    deadline = min((v for v in (retry, reminder) if v is not None), default=None)
+    next_check = time.monotonic() + idle_seconds(deadline, time.time())
+
+
 def poll():
+    global cap_reached
+    if cap_reached:
+        return
     key = os.getenv("TMS_API_KEY")
     if not key:
         return
     try:
         for event in TMS(key, True).feed():
             if not ingest(event, key):
+                cap_reached = True
                 break
     except (Unavailable, Rejected):
         return
@@ -292,7 +335,7 @@ async def lifespan(app):
     scheduler = BackgroundScheduler()
     if os.getenv("JOBS", "true") == "true":
         scheduler.add_job(
-            maintenance,
+            scheduled_maintenance,
             "interval",
             seconds=30,
             next_run_time=datetime.now(),
@@ -307,6 +350,7 @@ async def lifespan(app):
             max_instances=1,
             coalesce=True,
         )
+        work_changed.set()
         scheduler.start()
     yield
     if scheduler.running:

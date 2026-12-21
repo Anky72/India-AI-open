@@ -1,3 +1,4 @@
+import time
 import json
 import re
 from pathlib import Path
@@ -65,9 +66,16 @@ def turn(d, text, api, now=None):
         return reply(
             "close_politely", d.get("contact", "Dellivery support"), "closed_refused"
         )
-    if re.search(r.stop_word, t):
+    # A stop can also be a transit landmark or a visit.
+    stop_context = re.sub(
+        r"\b(?:bus|tram|metro|auto) stop\b|\bstop by\b|நிறுத்தம்", "", t
+    )
+    if re.search(r.stop_word, stop_context):
         return clarify("clarify_stop")
-    if re.fullmatch(r.approval, t) and "?" not in text:
+    if (
+        re.fullmatch(r.confirm_extra if state == "confirming" else r.approval, t)
+        and "?" not in text
+    ):
         if state == "confirming":
             if d["action"] == "reattempt" and d["draft"]["date"] not in choices:
                 return reply("date", ", ".join(choices))
@@ -83,7 +91,15 @@ def turn(d, text, api, now=None):
         return reply("no_promise")
     if re.search(r.offtopic, t):
         return reply("redirect")
-    t = r.clean(r.active_request(text.lower()))
+    t = r.active_options(r.active_request(text.lower().replace("’", "'")))
+    if (
+        state == "started"
+        and d["reason"] == "CUSTOMER_REFUSED"
+        and r.wants_order(t)
+        and not r.schedule(t, now)
+        and not re.search(r.pay, t)
+    ):
+        return reply("date", ", ".join(choices))
     info = r.schedule(t, now)
     actions, ambiguous = r.intents(t, info)
     if ambiguous:
@@ -110,7 +126,12 @@ def turn(d, text, api, now=None):
     ):
         action = "address"
     if not action:
+        before = d.get("input_tokens", 0)
         guess = extract(text, d)
+        if d.get("input_tokens", 0) > before:
+            d["events"].append(
+                dict(kind="Gemini classification", value=guess.intent, at=time.time())
+            )
         if guess and not guess.off_topic:
             if guess.wants_prepaid and guess.intent not in ("unknown", "payment-mode"):
                 return clarify()
