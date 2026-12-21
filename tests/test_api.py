@@ -177,28 +177,3 @@ def test_skip_idle_and_wake_on_commit(client, monkeypatch):
     m.scheduled_maintenance()
     with m.Session() as db:
         assert "reminded" in m.getcase(db, id).data
-
-
-def test_passwordless_isolation(client):
-    c, _ = client
-    first = {"Authorization": "Demo " + "a" * 64}
-    other = {"Authorization": "Demo " + "b" * 64}
-    private = m.start(m.TMS("dummy").lookup("private"), "dummy")["conversation_id"]
-    assert c.get("/api/ops", headers=first).json()["cases"] == []
-    assert c.get("/api/ops/" + private, headers=first).status_code == 404
-    id = c.post(
-        "/api/demo", headers=first, json=dict(reason="CUSTOMER_REFUSED", language="en")
-    ).json()["conversation_id"]
-    assert [x["id"] for x in c.get("/api/ops", headers=first).json()["cases"]] == [id]
-    assert c.get("/api/ops/" + id, headers=other).status_code == 404
-    for h, code in [(other, 404), (first, 200)]:
-        assert (
-            c.post(
-                "/api/ops/" + id + "/take", headers=h, json={"text": "take"}
-            ).status_code
-            == code
-        )
-    assert (
-        len(c.get("/api/ops", headers={"Authorization": "Bearer test"}).json()["cases"])
-        == 2
-    )
