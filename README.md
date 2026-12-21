@@ -128,3 +128,9 @@ Grader endpoints are POST /api/eval/conversations with awb and tms_api_key, then
 - The outbox assumes TMS idempotency remains valid. No expiry contract was provided. Reconciliation compares timeline event type and present state. Independent courier edits may need manual review. Offset pagination can shift during a scan. Periodic rescans recover missed open cases.
 
 Read docs/discovery.md, docs/walkthrough.md and docs/code_tour.md before the demo.
+
+## Simulated outbound demo
+
+Sign in, choose Demo chat, enable **Simulate follow-up call**, create the NDR and open Customer chat. Leave the tab open without replying. After eight seconds it sends the single reminder, then waits another eight seconds before showing an incoming call. The simulator uses accelerated time at any hour. It never dials a number, uses Twilio or needs a payment method. Standard cases are unchanged.
+
+Answer for browser speech and an on-screen keypad. Audio depends on installed voices and browser playback permissions. Press 1 to select a valid day and slot, 2 to return, or 9 to opt out immediately. Opt-out suppresses that sandbox contact across shipments, so test it last. For delivery or return, review the proposal and press 1 to confirm or 0 to change. Confirmed changes use the sandbox TMS. Decline, hang up or wait for timeout to see escalation without a write. Inspect Timeline for the call and result.
