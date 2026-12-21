@@ -66,7 +66,17 @@ One worker only. Shipment and contact locks, scheduler and rolling rate budget a
 
 Edit brands.json for language lists, warm or neutral greetings, permitted actions and team contact. Restart for new cases. STOP always takes priority. Set a real desk contact before rollout.
 
+## Conversations and privacy
+
+Every eval start creates an independent draft and timeline. Automatic polling still deduplicates by tenant and NDR. Contact opt-outs apply across sessions. Each replay stores the original NDR in its case data for write matching. A repeat of the last successful payload for that shipment, NDR and action reuses the result. A newer correction advances the revision. Conflicting pending requests go to ops.
+
+An explicit messaging opt-out takes effect immediately. Ambiguous stop requests and conflicting actions ask for clarification. A date correction retains an existing slot and prompts for confirmation again.
+
+Set ANTHROPIC_API_KEY privately to classify unclear messages. Without it the service uses rules and escalates unresolved messages. The classifier receives only the redacted current message, with known shipment tokens removed using salted fingerprints. The filter drops likely identity and address clauses and strips phone numbers. This heuristic can miss unmarked third-party names or unfamiliar address formats. Validate on representative private data before enabling external inference outside the pilot. The model cannot confirm, opt out, or write directly.
+
 ## Tests and scores
+
+See [the multilingual regression report](docs/regression.md) for the frozen 50-message baseline and smoke result.
 
 ```sh
 python -m pytest -q
