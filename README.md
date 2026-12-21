@@ -37,6 +37,12 @@ flowchart TD
   H[Webhook notification] --> P
   I --> F[Conversation state]
   F <--> C[Private web chat]
+  F -->|Unclear and safe| G[Optional Gemini classifier]
+  G -->|Draft only| F
+  F -->|Silence| M[One reminder]
+  M -->|Demo only| S[Browser call simulation]
+  M -->|Unanswered| U
+  S -->|Keypad| F
   F --> D[Commit confirmed intent]
   D --> T[TMS write]
   T -->|Uncertain| R[Read timeline]
@@ -68,6 +74,8 @@ One worker only. Shipment and contact locks, scheduler and rolling rate budget a
 |INPUT_INR_PER_M, OUTPUT_INR_PER_M, MESSAGE_INR|INR per million input or output tokens and per outbound message. Unpriced spend shows a dash. No vendor rates assumed.|
 |APP_URL|Smoke tests default to http://localhost:8000. Set to your trusted deployed origin to repeat there.|
 
+In Demo chat select **Mango Demo** for a warm greeting, English, Hindi or Hinglish and all actions. **Lotus Demo** uses a neutral greeting, Tamil or English and routes prepaid requests to ops. Compare the COD opener and try “pay online” in each. Choose TMS brand for the unmodified shipment. The desk shows the active policy.
+
 Edit brands.json for language lists, warm or neutral greetings, permitted actions and team contact. Restart for new cases. STOP always takes priority. Set a real desk contact before rollout.
 
 ## Conversations and privacy
@@ -76,11 +84,11 @@ Every eval start creates an independent draft and timeline. Automatic polling st
 
 An explicit messaging opt-out takes effect immediately. Ambiguous stop requests and conflicting actions ask for clarification. A date correction retains an existing slot and prompts for confirmation again.
 
-Use synthetic demo data only. Google may review free-tier inputs and outputs. Use an unbilled Google AI Studio project and set GEMINI_API_KEY in private service variables to classify unclear messages. Without it the service uses rules and escalates unresolved messages. The classifier receives only the redacted current message, with known shipment tokens removed using salted fingerprints. The filter drops likely identity and address clauses and strips phone numbers. This heuristic can miss unmarked third-party names or unfamiliar address formats. Validate on representative private data before enabling external inference outside the pilot. The model cannot confirm, opt out, or write directly.
+Use synthetic demo data only. Google may review free-tier inputs and outputs. Use an unbilled Google AI Studio project and set GEMINI_API_KEY in private service variables to classify unclear messages. Without it the service uses rules and escalates unresolved messages. The classifier receives only the redacted current message, with known shipment tokens removed using salted fingerprints. The filter drops likely identity and address clauses and strips phone numbers. A conservative delivery vocabulary gates the remaining text. Unknown terms or suspicious recipient cues route to ops when classification is enabled. Expect extra escalations. Names that coincide with ordinary words remain a risk. Validate on representative private data before enabling external inference outside the pilot. The model cannot confirm, opt out, or write directly.
 
 ## Tests and scores
 
-See [the multilingual regression report](docs/regression.md) for the frozen 50-message baseline and smoke result.
+Run `python -m pytest -q tests/test_rubric.py -k "test_rubric["` for the 100-message set in eval/rubric.tsv. Each language covers five messages for each of the five reasons. The rules-only baseline was English 12, Hindi 16, Hinglish 17 and Tamil 15 out of 25 each. After tuning all four score 25/25. This measures the expected next state or confirmed action and selected fields on fixed examples. It is not a blind estimate of live accuracy. The test clock is 24 December 2026. See [the earlier regression report](docs/regression.md) for a separate historical run.
 
 ```sh
 python -m pytest -q
@@ -98,15 +106,22 @@ The smoke tests need a running service. They create sandbox shipments and the fi
 |---|---:|---:|
 |Supplied conversations|289/300|300/300|
 |Original harder cases|92/94|94/94|
+|New multilingual set|60/100|100/100|
 
-See docs/evaluation.txt for breakdowns. These are in-sample regression results. Only 130 supplied turn sequences are distinct. The harness uses Monday 21 Dec 2026 IST, a stub PIN service rejecting 999999, no LLM, simulated successful writes and a reminder clock. It compares requested action and applicable fields, including malformed PIN rejection. It does not assess linguistic quality or hidden cases. Tests separately exercise network faults and persistence. The dashboard reports (model token spend + outbound message spend) / cases with accepted rescue actions. True cost per incremental delivery requires final outcomes and a control group.
+See docs/evaluation.txt for breakdowns. These are in-sample regression results. Only 130 supplied turn sequences are distinct. The JSONL harness uses Monday 21 Dec 2026 IST, a stub PIN service rejecting 999999, no LLM, simulated successful writes and a reminder clock. It compares requested action and applicable fields, including malformed PIN rejection. It does not assess linguistic quality or hidden cases. Tests separately exercise network faults and persistence. The dashboard reports (model token spend + outbound message spend) / cases with accepted rescue actions. True cost per incremental delivery requires final outcomes and a control group.
+
+## Estimated ₹ per rescue
+
+Use the messaging contract or invoice for MESSAGE_INR and the model billing statement for INPUT_INR_PER_M and OUTPUT_INR_PER_M. Convert to INR at the invoice exchange rate. No prices are hardcoded. For a free synthetic run, explicitly set applicable rates to zero only if verified. Missing required rates or zero rescues display a dash.
+
+Example with **illustrative test inputs** only, one outbound message at ₹0.30, 1,000 input tokens at ₹100/million and 500 output tokens at ₹200/million for one accepted rescue give **₹0.50**. The denominator counts cases with accepted slot, address or payment changes. This excludes labour, hosting and failed model calls with no usage reported. Replayed eval cases can affect desk totals.
 
 ## Railway deployment with Neon
 
 1. In a Railway project add the public GitHub source https://github.com/Anky72/India-AI-open on main. Select the root Dockerfile and one replica. Use the existing Neon Free database, with its pooled TLS connection string in DATABASE_URL. Do not provision a second database.
 2. Set APP_KEY, OPS_PASSWORD and TMS_API_KEY privately using the configuration table. Keep APP_KEY stable across restarts. Set PORT=8000, ENABLE_EVAL_HOOKS=true, OUTREACH_LIMIT=10, REMINDER_MINUTES=30 and JOBS=true. Add GEMINI_API_KEY from an unbilled project for model fallback. Generate a Railway domain on port 8000. Never commit secrets.
 3. Deploy latest commit and verify the active revision and /health. Run APP_URL=https://india-ai-open-production.up.railway.app python smoke.py with a private sandbox TMS_API_KEY. It schedules a synthetic shipment.
-4. Monitor Railway Usage and Neon Usage. Trial credit is $5 once for up to 30 days. Railway Free provides $5 monthly, 1 vCPU and 0.5 GB per service. Requests wake sleeping services after 5–10 minutes of outbound inactivity. Exhausting credits can stop service. See [Railway limits](https://docs.railway.com/pricing/free-plan) and [Neon pricing](https://neon.com/pricing). Open dashboards, requests, polls and retries may keep compute awake. A sleeping worker cannot guarantee on-time reminders.
+4. Check Railway and Neon account usage before running a demo. Quotas and trial credits depend on the account. Exhaustion can stop the service. Dashboard polling and retries can keep compute awake.
 5. While running, the single worker caches the earliest pending deadline. It refreshes from Postgres at startup, on work changes, when due and at least every 30 minutes while awake. Automatic polling stops after detecting the configured outreach cap until restart. Eval requests remain independent.
 
 Run `python -m pytest tests/test_round40.py -k 'test_round['` for the 40-message rules-only set. It scored 9/40 before and 40/40 after tuning. The separate eval/live50.tsv fixture contains language, reason, expected outcome and pipe-separated turns. Compare the proposed outcome and shipment timeline, including duplicates, before counting a pass.
@@ -117,11 +132,11 @@ Case JSON stores the absolute reminder deadline, its original delay, the sent ti
 
 Run python -m pytest tests/test_persistence.py against local SQLite or set TEST_POSTGRES_URL to a **dedicated empty test database** after migrating it. Never run this test against a live database. It creates synthetic cases and simulates an acknowledged return in a separate process.
 
-Grader endpoints are POST /api/eval/conversations with awb and tms_api_key, then POST /api/eval/conversations/{conversation_id}/messages with text. Both return messages containing text. The first also returns conversation_id. A transport budget of 21 seconds bounds retry scheduling. Individual network stages have timeouts. Unconfirmed writes remain pending for the scheduler. Permanent 4xx errors go to ops.
+Grader endpoints are POST /api/eval/conversations with awb and tms_api_key, then POST /api/eval/conversations/{conversation_id}/messages with text. Both return messages containing text. The first also returns conversation_id. A transport budget of 21 seconds bounds retry scheduling. Individual network stages have timeouts. Writes with uncertain acknowledgements remain pending for the scheduler. Permanent 4xx errors go to ops.
 
 ## Boundaries
 
-- Webhook registration and scheduling under sustained load still need validation. No outbound voice. No final-delivery feed verified.
+- Webhook registration and scheduling under sustained load still need validation. Voice is a browser simulation only. No final-delivery feed verified.
 - This is a WhatsApp-style web channel. Distribute links through a trusted channel. No WhatsApp provider, automated link dispatch or delivery receipts. A human can send chat messages, but courier corrections outside the bot require the TMS.
 - Templates need native review. Rules are conservative and incomplete for free-form dates, mixed intent, cross-city moves and landmarks. Confirmations, abuse and opt-out rules need continued adversarial testing.
 - Protect the database. Conversation history and intent payloads contain customer-provided data. Application access logs are disabled in the provided commands. Configure host redaction, retention, SSO, access controls, ingress quotas and isolation of grading traffic before production. The shared desk password is for this sandbox only. Human message filters cannot guarantee compliance.
