@@ -1,0 +1,117 @@
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+
+from app import main as m
+from app.db import Base, sessionmaker
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    engine = create_engine("sqlite:///" + str(tmp_path / "test.db"))
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(m, "Session", sessionmaker(engine, expire_on_commit=False))
+    for k, v in dict(
+        APP_KEY=Fernet.generate_key().decode(),
+        OPS_PASSWORD="test",
+        JOBS="false",
+        ENABLE_EVAL_HOOKS="true",
+        TMS_API_KEY="dummy",
+    ).items():
+        monkeypatch.setenv(k, v)
+
+    class Fake:
+        writes = []
+
+        def __init__(self, key, *a):
+            assert key == "dummy"
+
+        def lookup(self, awb):
+            return dict(
+                awb=awb,
+                ndr_id=awb,
+                brand="Test",
+                customer=dict(phone="test", preferred_language="en"),
+                reason_code="CUSTOMER_REFUSED",
+                address=dict(city="Delhi"),
+            )
+
+        def request(self, path, *args):
+            if path == "sandbox/ndr":
+                return self.lookup("demo")
+            self.writes.append(path)
+            return {}
+
+    monkeypatch.setattr(m, "TMS", Fake)
+    with TestClient(m.app) as c:
+        yield c, Fake.writes
+
+
+def test_takeover(client):
+    c, w = client
+    assert c.get("/api/ops").status_code == 401
+    c.headers["Authorization"] = "Bearer test"
+    id = c.post("/api/demo", json=dict(reason="ADDRESS_ISSUE", language="en")).json()[
+        "conversation_id"
+    ]
+    path = "/api/ops/" + id + "/"
+    chat = "/api/chat/" + id
+
+    def act(a):
+        assert c.post(path + a, json=dict(text="Hello")).is_success
+
+    act("take")
+    assert c.post(chat, json=dict(text="cancel")).json()["messages"] == []
+    act("send")
+    assert c.get(chat).json()["events"][-1]["value"] == "Hello"
+    act("release")
+    assert c.post(chat, json=dict(text="cancel")).json()["messages"]
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda _: c.post(chat, json=dict(text="yes")), range(2)))
+    assert w == ["shipments/demo/rto"]
+    assert c.get("/api/ops").json()["metrics"]["Resolved"] == "100.0%"
+
+
+def test_stop(client):
+    c, w = client
+    base = "/api/eval/conversations"
+
+    def start(awb):
+        return c.post(base, json=dict(awb=awb, tms_api_key="dummy")).json()
+
+    id = start("A")["conversation_id"]
+    for i in (1, 0):
+        assert (
+            len(
+                c.post(base + "/" + id + "/messages", json={"text": "STOP"}).json()[
+                    "messages"
+                ]
+            )
+            == i
+        )
+    assert start("B")["messages"] == []
+    assert w == ["shipments/A/opt-out"]
+
+
+def test_ingest_and_reminder(client, monkeypatch):
+    c, w = client
+    monkeypatch.setenv("OUTREACH_LIMIT", "2")
+    monkeypatch.setenv("REMINDER_MINUTES", "0")
+    api = m.TMS("dummy")
+    for awb in ("A", "A", "B", "C"):
+        m.ingest(api.lookup(awb), "dummy")
+    c.headers["Authorization"] = "Bearer test"
+    rows = c.get("/api/ops").json()["cases"]
+    assert len(rows) == 2
+    path = "/api/ops/" + rows[0]["id"]
+    c.post(path + "/take", json=dict(text="take"))
+    for _ in range(3):
+        m.maintenance()
+    assert len(c.get(path).json()["events"]) == 3
+    d = c.get("/api/ops/" + rows[1]["id"]).json()
+    assert d["state"] == "needs_ops"
+    assert sum(x["kind"] == "reminder" for x in d["events"]) == 1
+    assert not w
