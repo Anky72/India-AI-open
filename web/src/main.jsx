@@ -1,6 +1,6 @@
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import {
-  PackageCheck,
+  Phone, PhoneOff, PackageCheck,
   Send,
   LogOut,
   ShieldCheck,
@@ -203,6 +203,71 @@ function Thread({ events, customer }) {
     </div>
   );
 }
+const menus = {
+  en:["Try delivery again","Return my order","Stop contacting me","Choose a delivery day","Choose a time","Morning","Afternoon","Evening","Confirm","Change","Delivery follow-up"],
+  hi:["फिर से डिलीवरी","ऑर्डर वापस करें","संपर्क बंद करें","दिन चुनें","समय चुनें","सुबह","दोपहर","शाम","पुष्टि करें","बदलें","डिलीवरी के बारे में कॉल"],
+  hinglish:["Dobara delivery","Order wapas karein","Contact band karein","Din chunein","Time chunein","Subah","Dopahar","Shaam","Confirm karein","Badlein","Delivery ke baare mein call"],
+  ta:["மீண்டும் டெலிவரி","ஆர்டரைத் திருப்பி அனுப்பு","தொடர்பை நிறுத்து","தேதியைத் தேர்ந்தெடுங்கள்","நேரத்தைத் தேர்ந்தெடுங்கள்","காலை","மதியம்","மாலை","உறுதி செய்","மாற்று","டெலிவரி பற்றிய அழைப்பு"]
+};
+function VoiceDemo({d,load,path}) {
+  const stage=d.call, ring=stage==="ringing", [busy,setBusy]=state(false), [hint,setHint]=state("");
+  async function press(key) {
+    if (busy) return;
+    setBusy(true);
+    try { await api(path+"/call",{stage,key}); }
+    catch { setHint("Call status changed. Refreshing…"); }
+    finally { await load(); setBusy(false); }
+  }
+  effect(()=>{
+    const delay=stage==="ready"?8000:Math.max(250,d.due*1000-Date.now()+200);
+    const timer=setTimeout(()=>press(stage==="ready"?"start":"tick"),delay);
+    return ()=>clearTimeout(timer);
+  },[stage,d.due]);
+  function content(lang) {
+    const m=menus[lang]||menus.en;
+    if(stage==="date")return [m[3],d.dates.map((day,i)=>[String(i+1),day])];
+    if(stage==="slot")return [m[4],[["1",m[5]],["2",m[6]],["3",m[7]]]];
+    if(stage==="confirm")return [lang==="en"?d.english:d.readback,[["1",m[8]],["0",m[9]]]];
+    return [m[10],[["1",m[0]],["2",m[1]],["9",m[2]]]];
+  }
+  function speak() {
+    const synth=window.speechSynthesis;
+    if(!synth){setHint("Audio unavailable · use the keypad");return;}
+    const code={hi:"hi",ta:"ta",hinglish:"hi",en:"en"}[d.lang];
+    const voices=synth.getVoices();
+    const native=voices.find(v=>v.lang.startsWith(code));
+    const fallback=!native && code!=="en";
+    const [title,buttons]=content(fallback?"en":d.lang);
+    const line=new SpeechSynthesisUtterance(title+". "+buttons.map(([k,v])=>k+". "+v).join(". "));
+    line.lang=fallback?"en-IN":code+"-IN";
+    if(native)line.voice=native;
+    setHint(fallback?"English audio · local voice unavailable":"");
+    line.onerror=()=>setHint("Audio unavailable · use the keypad");
+    synth.cancel();synth.speak(line);
+  }
+  const waiting=["ready","waiting"].includes(stage);
+  effect(()=>{
+    if(!waiting&&!ring)speak();
+    return ()=>window.speechSynthesis?.cancel();
+  },[stage]);
+  if(waiting)return <p className="text-center text-xs bg-teal-50 p-2">Call simulation · {stage==="ready"?"Waiting for a reply before reminding…":"Reminder sent · agent will call shortly"}</p>;
+  const [title,buttons]=content(d.lang);
+  return <section role="dialog" aria-label="Simulated delivery call" style={{background:"linear-gradient(155deg,#082b36,#075f57)",position:"fixed",inset:0,margin:"auto",maxWidth:520,zIndex:30,color:"white",overflowY:"auto"}}>
+    <div className="min-h-full flex flex-col items-center justify-center gap-5 py-10 px-6 text-center">
+      <p className="text-xs tracking-widest text-teal-100">SIMULATED CALL · NO PHONE CHARGES</p>
+      <div className={"rounded-full bg-teal-600 p-6 ring-8 ring-teal-500/25 "+(ring?"animate-pulse":"")}><Phone size={38}/></div>
+      <h2 className="text-3xl font-bold">Dellivery Rescue</h2>
+      <p aria-live="polite">{ring?"Incoming call · We missed your reply":title}</p>
+      {!ring && <div className="grid gap-2 w-full max-w-xs">{buttons.map(([key,value])=><button key={key} disabled={busy} onClick={()=>press(key)} className="!bg-white/10 border border-white/25 !justify-start"><b className="rounded-full bg-white text-teal-900 w-8 h-8 grid place-items-center">{key}</b> {value}</button>)}</div>}
+      {hint&&<small>{hint}</small>}
+      <div className="flex gap-4">
+        <button className="!bg-red-600" disabled={busy} onClick={()=>press("end")}><PhoneOff size={18}/>{ring?"Decline":"Hang up"}</button>
+        {ring?<button className="!bg-emerald-600" disabled={busy} onClick={()=>press("answer")}><Phone size={18}/>Answer</button>:<button onClick={speak}>Replay audio</button>}
+      </div>
+    </div>
+  </section>
+}
+
 function Chat() {
   const path = "chat/" + chatId,
     [d, load, error] = useLive(path);
@@ -220,6 +285,8 @@ function Chat() {
         <ShieldCheck className="ml-auto" />
       </header>
       <Thread events={d.events} customer />
+      {d.call&&!d.blocked&&<VoiceDemo d={d} load={load} path={path}/>}
+      {d.result&&<p className="p-2 text-sm text-center">Demo call · {label(d.result)}</p>}
       {error}
       <div className="text-center text-xs py-2 bg-white">
         {d.blocked
@@ -290,6 +357,7 @@ function Detail({ item, reload }) {
           <Clock3 size={15} />
           Timeline
         </button>
+        {d.call&&<span className="text-xs text-teal-700 flex gap-1"><Phone size={14}/> {label(d.call)}</span>}
         <span className="ml-auto text-xs">IST</span>
       </div>
       {error}
@@ -339,6 +407,7 @@ function Demo({ done }) {
           ))}
         </select>
       ))}
+      <label className="flex items-center gap-2 text-sm"><input name="simulate" type="checkbox" value="true"/> Simulate follow-up call</label>
       <button disabled={busy}>
         {busy ? "Creating…" : "Create sandbox NDR"}
       </button>
