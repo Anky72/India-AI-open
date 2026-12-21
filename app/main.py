@@ -381,6 +381,8 @@ def trigger():
 
 
 def auth(authorization: str = Header("")):
+    if re.fullmatch(r"Demo [a-f0-9]{64}", authorization):
+        return "guest:" + digest(authorization)
     password = os.getenv("OPS_PASSWORD")
     if not password or not secrets.compare_digest(
         authorization.encode(), ("Bearer " + password).encode()
@@ -388,10 +390,13 @@ def auth(authorization: str = Header("")):
         raise HTTPException(401)
 
 
-@app.get("/api/ops", dependencies=[Depends(auth)])
-def desk():
+@app.get("/api/ops")
+def desk(scope=Depends(auth)):
     with Session() as db:
-        cases = list(db.scalars(select(Case).order_by(Case.created.desc())))
+        query = select(Case).order_by(Case.created.desc())
+        if scope:
+            query = query.where(Case.data["source"].as_string() == scope)
+        cases = list(db.scalars(query))
         return dict(
             metrics=summary(cases),
             cases=[
@@ -408,10 +413,12 @@ def desk():
         )
 
 
-@app.get("/api/ops/{id}", dependencies=[Depends(auth)])
-def detail(id: str):
+@app.get("/api/ops/{id}")
+def detail(id: str, scope=Depends(auth)):
     with Session() as db:
         c = getcase(db, id)
+        if scope and c.data["source"] != scope:
+            raise HTTPException(404)
         return dict(
             events=c.data["events"],
             state=c.data["state"],
@@ -419,10 +426,12 @@ def detail(id: str):
         )
 
 
-@app.post("/api/ops/{id}/{action}", dependencies=[Depends(auth)])
-def manage(id: str, action: str, body: Text):
+@app.post("/api/ops/{id}/{action}")
+def manage(id: str, action: str, body: Text, scope=Depends(auth)):
     with Session() as db:
         case = getcase(db, id)
+        if scope and case.data["source"] != scope:
+            raise HTTPException(404)
         contact = case.contact
         shipment = digest(case.tenant, case.awb)
     with locks[shipment], locks[contact], Session() as db:
@@ -463,8 +472,8 @@ class Demo(BaseModel):
     language: str
 
 
-@app.post("/api/demo", dependencies=[Depends(auth)])
-def demo(body: Demo):
+@app.post("/api/demo")
+def demo(body: Demo, scope=Depends(auth)):
     key = os.getenv("TMS_API_KEY")
     if not key:
         raise HTTPException(503, "Set TMS_API_KEY")
@@ -481,7 +490,12 @@ def demo(body: Demo):
     )
     if body.language == "hinglish":
         event["customer"]["preferred_language"] = "hinglish"
-    return start(event, key, "demo")
+    result = start(event, key, scope or "demo")
+    if scope:
+        with Session() as db:
+            if getcase(db, result["conversation_id"]).data["source"] != scope:
+                raise HTTPException(409)
+    return result
 
 
 @app.get("/api/chat/{id}")
