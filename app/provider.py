@@ -1,5 +1,6 @@
 """Optional intent classification over redacted customer text."""
 
+import logging
 import os
 import re
 import secrets
@@ -101,6 +102,42 @@ INSTRUCTIONS = (
 )
 
 
+log = logging.getLogger(__name__)
+
+
+def failure_category(response):
+    # Do not interpolate vendor messages, URLs, user text or credentials.
+    for code in (
+        "API_KEY_INVALID",
+        "API_KEY_SERVICE_BLOCKED",
+        "API_KEY_HTTP_REFERRER_BLOCKED",
+        "API_KEY_IP_ADDRESS_BLOCKED",
+        "SERVICE_DISABLED",
+        "RESOURCE_EXHAUSTED",
+        "PERMISSION_DENIED",
+        "NOT_FOUND",
+        "UNAUTHENTICATED",
+    ):
+        if code in response.text:
+            return code
+    for field in (
+        "thinkingLevel",
+        "thinking_level",
+        "thinkingConfig",
+        "additionalProperties",
+        "responseJsonSchema",
+        "response_json_schema",
+        "responseSchema",
+        "anyOf",
+        "location is not supported",
+        "API key expired",
+        "API key was reported as leaked",
+    ):
+        if field in response.text:
+            return field
+    return "upstream"
+
+
 def extract(text, d):
     """Propose a draft only. Fail closed without retrying on exhausted quota."""
     key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -126,10 +163,14 @@ def extract(text, d):
             },
         )
         if not response.is_success:
+            log.warning(
+                "Gemini HTTP %d %s", response.status_code, failure_category(response)
+            )
             return None
         body = response.json()
         candidate = body["candidates"][0]
         if candidate["finishReason"] != "STOP":
+            log.warning("Gemini incomplete response")
             return None
         raw = "".join(
             part["text"]
@@ -145,12 +186,15 @@ def extract(text, d):
             + usage.get("thoughtsTokenCount", 0)
         )
         return guess
+    except httpx.HTTPError as error:
+        log.warning("Gemini transport %s", type(error).__name__)
+        return None
     except (
         ValueError,
-        httpx.HTTPError,
         KeyError,
         IndexError,
         TypeError,
         AttributeError,
     ):
+        log.warning("Gemini invalid response")
         return None
