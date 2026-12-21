@@ -71,7 +71,8 @@ One worker only. Shipment and contact locks, scheduler and rolling rate budget a
 |WEBHOOK_SECRET|Optional random secret. Register the HTTPS URL ending in /api/webhooks/{secret} via POST /v1/webhooks with a JSON url field and tenant bearer auth. Notifications trigger a fresh open-feed poll. Keep URLs out of logs.|
 |ENABLE_EVAL_HOOKS|Only literal true enables the grader routes. Enabled for this pilot. Disable outside grading.|
 |GEMINI_API_KEY|Optional Gemini 3.1 Flash-Lite classification of unclear messages. Missing key, exhausted quota or invalid output falls back to clarification and ops.|
-|INPUT_INR_PER_M, OUTPUT_INR_PER_M, MESSAGE_INR|INR per million input or output tokens and per outbound message. Unpriced spend shows a dash. No vendor rates assumed.|
+|INPUT_INR_PER_M, OUTPUT_INR_PER_M, MESSAGE_INR|Optional production price overrides in INR per million input tokens, per million output tokens and per billable message. Defaults below.|
+|PILOT_SPEND_INR|Optional cumulative messaging and model spend from invoices. Without it the pilot assumes free usage and displays that assumption.|
 |APP_URL|Smoke tests default to http://localhost:8000. Set to your trusted deployed origin to repeat there.|
 
 In Demo chat select **Mango Demo** for a warm greeting, English, Hindi or Hinglish and all actions. **Lotus Demo** uses a neutral greeting, Tamil or English and routes prepaid requests to ops. Compare the COD opener and try “pay online” in each. Choose TMS brand for the unmodified shipment. The desk shows the active policy.
@@ -110,11 +111,17 @@ The smoke tests need a running service. They create sandbox shipments and the fi
 
 See docs/evaluation.txt for breakdowns. These are in-sample regression results. Only 130 supplied turn sequences are distinct. The JSONL harness uses Monday 21 Dec 2026 IST, a stub PIN service rejecting 999999, no LLM, simulated successful writes and a reminder clock. It compares requested action and applicable fields, including malformed PIN rejection. It does not assess linguistic quality or hidden cases. Tests separately exercise network faults and persistence. The dashboard reports (model token spend + outbound message spend) / cases with accepted rescue actions. True cost per incremental delivery requires final outcomes and a control group.
 
-## Estimated ₹ per rescue
+## Pilot and production costs
 
-Use the messaging contract or invoice for MESSAGE_INR and the model billing statement for INPUT_INR_PER_M and OUTPUT_INR_PER_M. Convert to INR at the invoice exchange rate. No prices are hardcoded. For a free synthetic run, explicitly set applicable rates to zero only if verified. Missing required rates or zero rescues display a dash.
+**Actual pilot cost** covers messaging and inference across all cases. The simulated channel costs ₹0 and the demo assumes an unbilled Gemini project. There is no invoice connection. Set PILOT_SPEND_INR to the cumulative invoiced amount if applicable. Pilot spend never sets production prices.
 
-Example with **illustrative test inputs** only, one outbound message at ₹0.30, 1,000 input tokens at ₹100/million and 500 output tokens at ₹200/million for one accepted rescue give **₹0.50**. The denominator counts cases with accepted slot, address or payment changes. This excludes labour, hosting and failed model calls with no usage reported. Replayed eval cases can affect desk totals.
+**Estimated production / rescue** divides the sum of model and WhatsApp charges for all cases by cases with an accepted slot, payment or address change. The estimate includes failed outreach and eval replays. A dash indicates no rescues or invalid rates.
+
+Rates checked 22 December 2026. Defaults are a snapshot, with optional environment overrides for contract prices.
+
+- [Gemini 3.1 Flash-Lite standard text](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite) costs $0.25 input and $1.50 output per million tokens including thinking. At [₹92.24/USD on 21 December](https://timesofindia.indiatimes.com/business/india-business/rupee-gains-14-paise-against-us-dollar-but-crude-oil-surge-and-fed-outlook-pose-risks/articleshow/136910613.cms), use ₹23.06 and ₹138.36 respectively. Only recorded token counts are included.
+- [WhatsApp India rates](https://waycrm.in/whatsapp-api-pricing-india/) effective October 2026 are ₹0.115 per delivered utility or chargeable service message. Assume one IST business number. Openers and reminders outside a customer window are utility templates. Outbound replies within 24 hours of the last customer message are treated as free-form service messages, with [1,000 free per month](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/). Incoming messages are free.
+- All outbound chat events are assumed delivered. Simulation events can affect the estimate. Taxes, provider markups, discounts, labour, hosting and real calls are excluded.
 
 ## Railway deployment with Neon
 
