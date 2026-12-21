@@ -489,6 +489,7 @@ function Desk({ exit }) {
             <div key={k}>
               <small>{k}</small>
               <b>{v}</b>
+              {k==="Actual pilot cost" && <small>{d.costs?.pilot_source}</small>}
             </div>
           ))}
         </div>
@@ -499,8 +500,17 @@ function Desk({ exit }) {
           slot, address or payment change. Scheduled counts slots. Delivery data
           is unavailable. Median runs from chat creation to the latest
           successful resolution. Opt-outs count suppressed chats. Open errors
-          include pending and rejected requests. Estimated ₹ per rescue includes configured
-          outbound message and model costs. A dash means missing data.
+          include pending and rejected requests.
+          {d.costs && <div className="mt-3 grid gap-2 leading-relaxed">
+            <p><strong>Pilot spend</strong> covers chat and AI only. {d.costs.pilot_source==="Free tier assumed" ?
+              "Web chat is simulated and Gemini is assumed free. Billing is not connected." :
+              "The operator supplied the cumulative amount."}</p>
+            <p><strong>Estimated production cost</strong> uses all cases, including unsuccessful outreach.
+              {" "}Gemini 3.1 Flash-Lite {d.costs.llm} + WhatsApp India {d.costs.messages}, divided by {d.costs.rescues} accepted rescues. Totals use unrounded amounts.</p>
+            <p>{d.costs.input_tokens.toLocaleString()} input and {d.costs.output_tokens.toLocaleString()} output tokens at ₹{d.costs.rates[0]} and ₹{d.costs.rates[1]} per million.
+              {" "}{d.costs.billable} billable messages at ₹{d.costs.rates[2]} each. {d.costs.free} free replies under the monthly allowance.
+              {" "}Assumes one number and full delivery. Excludes tax, hosting, staff and intermediary fees. A dash means missing data or no rescues.</p>
+          </div>}
         </details>
         <div className="flex gap-2 flex-wrap mb-3">
           <label className="relative">
