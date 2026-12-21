@@ -25,7 +25,7 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app --env-file .env --no-access-log
 ```
 
-Open http://localhost:8000 and choose Open workspace. Each passwordless session sees only its own sandbox cases. Select a reason and language, then Create sandbox NDR. The protected team desk remains at /?ops with OPS_PASSWORD. Click Customer chat to open a second tab. The fragment is a private bearer token. Test “tomorrow evening”, review the exact date and say “yes”. On Saturday choose an offered weekday. Return to Timeline to see the write. STOP is persistent across cases with the same sandbox key and phone. Test it last.
+Open http://localhost:8000 and sign in. Choose Demo chat, select a reason and language, then Create sandbox NDR. Click Customer chat to open a second tab. The fragment is a private bearer token. Test “tomorrow evening”, review the exact date and say “yes”. On Saturday choose an offered weekday. Return to Timeline to see the write. STOP is persistent across cases with the same sandbox key and phone. Test it last.
 
 Alternatively run `docker compose up --build` after creating .env. Compose uses a SQLite volume. The Docker entrypoint runs migrations. For native PostgreSQL export DATABASE_URL before running Alembic and Uvicorn.
 

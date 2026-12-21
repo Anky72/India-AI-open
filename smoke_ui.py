@@ -8,13 +8,13 @@ with sync_playwright() as p:
     desk = b.new_page()
     desk.set_default_timeout(25000)
     desk.goto(os.getenv("APP_URL", "http://localhost:8000"))
-    assert desk.locator('input[type="password"]').count() == 0
+    desk.locator("input").fill(os.environ["OPS_PASSWORD"])
 
     def click(t):
         desk.get_by_text(t, exact=True).first.click()
 
     click("Open workspace")
-    desk.get_by_label("reason", exact=True).wait_for()
+    click("Demo chat")
     with desk.expect_response("**/api/demo", timeout=40000) as result:
         click("Create sandbox NDR")
     assert result.value.ok
