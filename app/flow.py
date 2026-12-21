@@ -30,7 +30,10 @@ def opening(event):
     if d["lang"] not in d["languages"]:
         d["lang"] = d["languages"][0]
     prefix = hello[d["lang"]] if d["tone"] == "warm" else ""
-    return d, prefix + msg(d, d["reason"]) + ("" if lang else fallback)
+    prompt = d["reason"]
+    if prompt == "COD_NOT_READY" and "payment-mode" not in d["actions"]:
+        prompt = "FUTURE_DELIVERY_REQUESTED"
+    return d, prefix + msg(d, prompt) + ("" if lang else fallback)
 
 
 def turn(d, text, api, now=None):
@@ -60,6 +63,7 @@ def turn(d, text, api, now=None):
         return "", None
     if d["lang"] not in d["languages"]:
         d["lang"] = d["languages"][0]
+        d["review"] = "Language outside brand policy"
         return reply("help", state="needs_ops")
     choices = r.options(now)
     if re.search(r.abuse, t) and not r.schedule(t, now) and not re.search(r.refuse, t):
@@ -91,7 +95,7 @@ def turn(d, text, api, now=None):
         return reply("no_promise")
     if re.search(r.offtopic, t):
         return reply("redirect")
-    t = r.active_options(r.active_request(text.lower().replace("’", "'")))
+    t = r.active_options(r.active_request(text.lower().replace("’", "'")), now)
     if (
         state == "started"
         and d["reason"] == "CUSTOMER_REFUSED"
@@ -101,6 +105,10 @@ def turn(d, text, api, now=None):
     ):
         return reply("date", ", ".join(choices))
     info = r.schedule(t, now)
+    if r.unavailable.search(t) and not re.search(r.refuse + "|" + r.pay, t):
+        excluded = info.get("date")
+        d.update(action="", draft={})
+        return reply("date", ", ".join(day for day in choices if day != excluded))
     actions, ambiguous = r.intents(t, info)
     if ambiguous:
         return clarify()
@@ -121,13 +129,17 @@ def turn(d, text, api, now=None):
         not action
         and (d["action"] == "address" or d["reason"] == "ADDRESS_ISSUE")
         and (
-            re.search(r"\d|ke paas|के पास|அருகில்", t) or d.get("result") == "landmark"
+            re.search(r"\d|street|road|lane|ke paas|के पास|அருகில்", t)
+            or d.get("result") == "landmark"
         )
     ):
         action = "address"
     if not action:
         before = d.get("input_tokens", 0)
+        d.pop("privacy_hold", None)
         guess = extract(text, d)
+        if d.get("privacy_hold"):
+            return reply("help", state="needs_ops")
         if d.get("input_tokens", 0) > before:
             d["events"].append(
                 dict(kind="Gemini classification", value=guess.intent, at=time.time())
@@ -159,6 +171,7 @@ def turn(d, text, api, now=None):
             else reply("redirect")
         )
     if action not in d["actions"]:
+        d["review"] = "Brand policy excludes " + action
         return reply("help", state="needs_ops")
     if action != d["action"]:
         d.update(action=action, draft={})

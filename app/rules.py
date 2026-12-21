@@ -69,7 +69,7 @@ def address(text, p, city=""):
     )
     if pin:
         v = pin[1]
-        text = text[: pin.start()].strip(" ,")
+        text = (text[: pin.start()] + text[pin.end() :]).strip(" ,-")
         p.pop("pincode", None)
         if re.fullmatch("[1-9][0-9]{5}", v):
             p["pincode"] = v
@@ -80,15 +80,35 @@ def address(text, p, city=""):
         text = re.sub(
             r"(?:,\s*|\s+)" + re.escape(city.strip()) + r"\s*$", "", text, flags=re.I
         )
-    tail = re.search(r"(?:^|,\s*)([^,]+?)\s+(?:ke paas|के पास|அருகில்)$", text, re.I)
+    tail = re.search(
+        r"(?:^|,\s*)([^,]+?)\s+(ke paas|के पास|அருகில்|ke p(?:ee|i)che|ke bagal mein|ke saa?mne|के पीछे|के बगल में|के सामने|பின்னால்|பக்கத்தில்|எதிரில்)$",
+        text,
+        re.I,
+    )
     if tail:
-        p["landmark"] = tail[1].strip()
+        p["landmark"] = (
+            tail[1].strip()
+            if tail[2].lower() in ("ke paas", "के पास", "அருகில்")
+            else tail[0].strip(" ,")
+        )
         text = text[: tail.start()]
-    mark = re.search(r"(?:^|[, ]+)(?:near|landmark)[: ]+(.+)", text, re.I)
+    mark = re.search(
+        r"(?:^|[, ]+)(near|landmark|behind|beside|opposite(?: to)?|next to)[: ]+(.+)",
+        text,
+        re.I,
+    )
     if mark:
-        p["landmark"] = mark[1].strip(" ,")
+        p["landmark"] = (
+            mark[2].strip(" ,")
+            if mark[1].lower() in ("near", "landmark")
+            else mark[0].strip(" ,")
+        )
         text = text[: mark.start()]
-    if re.search(r"\d", text):
+    if re.search(r"\d", text) or (
+        not p.get("line1")
+        and text
+        and re.search(r"street|lane|road|apartment|गली|தெரு", text, re.I)
+    ):
         p["line1"] = text.strip(" ,")
     elif text and not pin and not mark and not tail and p.get("line1"):
         p["landmark"] = text.strip(" ,")
@@ -210,13 +230,14 @@ retry = (
     r"\b(?:retry|re-?attempt|re-?deliver|reschedule|try again|(?:send|bring|deliver|come|try)(?: (?:it|the parcel|my order))? again|"
     r"(?:dobara|dubara|phir se|fir se) (?:bhej\w*|deliver\w*))\b|दोबारा|फिर से|மீண்டும்"
 )
-address_hint = r"\b(?:address|flat|pin\s*code|near|landmark|house number)\b|पता|முகவரி|के पास|அருகில்|ke paas"
+refuse += r"|\b(?:never|did not|didn't) (?:place[d]?|make|made) (?:\w+ ){0,3}order\b|send (?:this|the parcel) back|ऑर्डर (?:कभी |ही )?नहीं किया|ஆர்டர் (?:பண்ண|செய்ய)(?:வே)?\s*இல்லை"
+address_hint = r"behind|beside|opposite|next to|के पीछे|के बगल|के सामने|பின்னால்|பக்கத்தில்|எதிரில்|ke (?:peeche|piche|bagal|saamne)|\b(?:address|flat|pin\s*code|near|landmark|house number)\b|पता|முகவரி|के पास|அருகில்|ke paas"
 negative = (
     r"\b(?:can't|cant|cannot|unable to|don't|dont|do not|not|never|won't|wont|didn't|did not|no)\s+"
-    r"(?:(?:want|wish|able) to |be |make (?:a |the )?|switch to |pay (?:by |via |using )?){0,3}"
+    r"(?:(?:want|wish|able) to |be |make (?:a |the )?|switch to |use |pay (?:by |via |using )?){0,3}"
     r"(?:cancel|return|refus\w*|deliver|receive|accept|come|retry|send|home|at home|around|available|there|free|in town|pay|online|prepaid|upi|payment link)\b|"
     r"\b(?:unavailable|out of town|away from home)\b|"
-    r"(?:upi|online|prepaid|ghar|available|cancel|return|घर|ऑनलाइन|यूपीआई|रद्द).{0,24}(?:nahi|nahin|mat |नहीं|मत )|"
+    r"(?:cancel|return|रद्द) (?:mat|मत|nahi(?! chahiye)|नहीं(?! चाहिए))|(?:upi|online|prepaid|ghar|available|घर|ऑनलाइन|यूपीआई).{0,24}(?:nahi|nahin|mat |नहीं|मत )|"
     r"(?:வீட்டில்|ஆன்லை).{0,32}(?:இல்லை|மாட்டேன்|முடியாது|வேண்டாம்)"
 )
 
@@ -303,11 +324,24 @@ def wants_order(t):
     )
 
 
-def active_options(text):
+unavailable = re.compile(
+    r"\b(?:away|unavailable|out of town|(?:not|won't|can't) (?:be )?(?:at )?(?:home|available|around|there))\b|"
+    r"ghar (?:pe |par )?nahi(?! tha| thi)|घर (?:पर )?नहीं(?! था| थी)|வீட்டில் (?:இல்லை|இருக்க மாட்ட)"
+)
+
+
+def active_options(text, now=None):
     # Exclude a rejected alternative only when another option follows.
     parts = re.split(r"[,;।!]|\b(?:but|instead|lekin)\b|लेकिन|ஆனால்", text)
     retained = []
     for part in parts:
+        if (
+            unavailable.search(part)
+            and len(parts) > 1
+            and not re.search(refuse, part)
+            and any(schedule(other, now or today()) for other in parts if other != part)
+        ):
+            continue
         if (
             re.search(pay, part)
             and re.search(negative, part)
@@ -319,9 +353,11 @@ def active_options(text):
     t = clean(" ".join(retained))
     if not t:
         return clean(text)
+    t = re.sub(r"(?:இன்று|நாளை|மறுநாள்) வேண்டாம்(?= .*(?:காலை|மாலை|மதியம்))", "", t)
     period = "|".join(slots.values())
     neg = r"(?:no\b|nahi\b|nahin\b|नहीं|வேண்டாம்|இல்லை|முடியாது)"
     remaining = re.sub(rf"(?:{period})\s+{neg}", " ", t)
+    remaining = re.sub(rf"\bnot (?:the )?(?:{period})", " ", remaining)
     if re.search(period, remaining):
         t = remaining
     return clean(t)

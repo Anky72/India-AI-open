@@ -1,10 +1,15 @@
+import math
 import os
 import statistics
 
 
 def summary(cases):
     def price(k):
-        return float(os.environ[k]) if os.getenv(k) else None
+        try:
+            value = float(os.getenv(k, ""))
+            return value if math.isfinite(value) and value >= 0 else None
+        except ValueError:
+            return None
 
     def percent(n):
         return f"{100 * n / len(cases):.1f}%" if cases else "—"
@@ -36,13 +41,17 @@ def summary(cases):
         "Contacted": percent(contacted),
         "Resolved": percent(len(durations)),
         "Rescued": percent(rescued),
-        "Median": f"{statistics.median(durations):.1f} min" if durations else "—",
+        "Median to resolve": (
+            f"{statistics.median(durations):.1f} min" if durations else "—"
+        ),
         "Scheduled": scheduled,
         "Delivered": "N/A",
         "Opt-outs": opted,
-        "Failed writes": failed,
-        "LLM cost": f"₹{llm:.3f}" if llm != None else "—",
-        "Per rescue": f"₹{(llm + sent * fee) / rescued:.2f}"
-        if rescued and llm != None and fee != None
-        else "—",
+        "Open errors": failed,
+        "Est. LLM cost": f"₹{llm:.3f}" if llm != None else "—",
+        "Est. ₹ / rescue": (
+            f"₹{(llm + sent * fee) / rescued:.2f}"
+            if rescued and llm != None and fee != None
+            else "—"
+        ),
     }

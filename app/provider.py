@@ -58,7 +58,25 @@ identity = re.compile(
 )
 
 
-def mask(text, d=None):
+# Only a bounded delivery vocabulary may leave the service. Unknown
+# fragments cannot be reliably distinguished from names or localities.
+DELIVERY = set("""
+a an here the of this that my it is was are has have i am we you your me us be to for at on by in from around round after before during later earlier soon instead again another some any time sometime only bit little much more next day
+can could would will should do did please kindly try swing come bring send deliver courier driver package parcel order delivery drop off leave visit arrange reschedule switch digital payment cash online prepaid pay retry attempt arrive reach postpone delay return cancel want receive available morning evening afternoon night sunrise sunset lunch tomorrow today weekend
+never not no don won t didn doesn cannot yes but if or when how what why maybe still sorry thanks
+kya thoda late aa sakte ho kal aaj nahi mat kar dena hai mujhe baad mein phir se kab ayega
+कुछ देर के बाद आ सकते हैं क्या कल नहीं आज फिर से थोड़ा भेज दो आप मुझे मत
+கொஞ்சம் தாமதமாக வர முடியுமா நாளை இன்று மீண்டும் வேண்டாம் இல்லை
+""".split())
+SENSITIVE = re.compile(
+    r"\b(?:care of|c/o|leave with|give to|ask|collect|neighbour|neighbor|friend|sister|brother|chawl|plot|mezzanine|behind|beside|above|below|bungalow|junction|cross|bylane|vihar|bazar|bazaar)\b|भाई|दोस्त|நண்ப|அண்ண",
+    re.I,
+)
+
+
+def _screen(text, d=None):
+    uncertain = bool(SENSITIVE.search(text))
+
     private = (d or {}).get("private_terms", {})
     known = set(private.get("tokens", []))
 
@@ -81,7 +99,7 @@ def mask(text, d=None):
     # Preserve polarity even when an address shares a clause with an instruction.
     text = re.sub(r"\S+@\S+|https?://\S+|\+?\d(?:[\s().-]*\d){6,}", " ", text)
     safe = []
-    polarity = r"\b(?:never|not|no|please|cannot|do|don['’]t|\w+n['’]t|mat|nahi|nahin)\b|नहीं|मत|வேண்டாம்|இல்லை|முடியாது"
+    polarity = r"\b(?:never|not|no|please|cannot|do|don['’]t|(?:wo|ca|did|does|is|are|was|were|could|should|would|has|have|must)n['’]t|mat|nahi|nahin)\b|नहीं|मत|வேண்டாம்|இல்லை|முடியாது"
     for clause in re.split(r"[,;.!?।\n]+", text):
         if (
             location.search(clause)
@@ -93,7 +111,18 @@ def mask(text, d=None):
             clause = words.sub(redact, clause)
         if words.search(clause):
             safe.append(" ".join(clause.split()))
-    return ", ".join(safe)
+    result = ", ".join(safe)
+    if any(
+        token.casefold() not in DELIVERY for token in words.findall(result)
+    ) or re.search(r"[^\w\s,‘’'\u0900-\u097f\u0b80-\u0bff]", result):
+        uncertain = True
+    if uncertain:
+        return " ".join(re.findall(polarity, text, re.I)), True
+    return result, not bool(result)
+
+
+def mask(text, d=None):
+    return _screen(text, d)[0]
 
 
 GEMINI_URL = (
@@ -152,8 +181,9 @@ def extract(text, d):
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
         return None
-    hints = mask(text, d)
-    if not hints:
+    hints, unsafe = _screen(text, d)
+    if unsafe:
+        d["privacy_hold"] = True
         return None
     try:
         response = httpx.post(

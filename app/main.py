@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, and_, or_, select
 
 from .db import Block, Case, Intent, Session, cipher, digest, locks
-from .flow import msg, opening, turn
+from .flow import BRANDS, msg, opening, turn
 from .metrics import summary
 from .rules import offer, options, today
 from .templates import languages
@@ -406,6 +406,28 @@ def auth(authorization: str = Header("")):
         raise HTTPException(401)
 
 
+def attention(d):
+    if d.get("write") == "pending":
+        return "TMS acknowledgement pending"
+    if d.get("write") == "rejected":
+        return "TMS rejected the change"
+    if d["state"] != "needs_ops":
+        return ""
+    if d.get("privacy_hold"):
+        return "Cannot safely mask customer details"
+    if d.get("call_result"):
+        return "Simulation · " + d["call_result"]
+    if d.get("reminded") and not d.get("answered"):
+        return "No reply after reminder"
+    if any(e["kind"] == "conflicting pending write" for e in d["events"]):
+        return "Another shipment change is pending"
+    if d.get("failures", 0) >= 2:
+        return "Repeated unclear replies"
+    if d.get("action") == "address":
+        return "Address or serviceability needs review"
+    return d.get("review", "Agent could not confirm a permitted action")
+
+
 @app.get("/api/ops", dependencies=[Depends(auth)])
 def desk():
     with Session() as db:
@@ -418,8 +440,8 @@ def desk():
                     awb=c.awb,
                     created=c.created,
                     **{k: c.data[k] for k in ("state", "lang", "brand", "reason")},
-                    attention=c.data["state"] == "needs_ops"
-                    or c.data.get("write") in ("pending", "rejected"),
+                    attention=bool(attention(c.data)),
+                    attention_reason=attention(c.data),
                 )
                 for c in cases
             ],
@@ -431,6 +453,19 @@ def detail(id: str):
     with Session() as db:
         c = getcase(db, id)
         return dict(
+            policy={k: c.data[k] for k in ("tone", "actions", "languages")},
+            attention_reason=attention(c.data),
+            writes=[
+                dict(
+                    action=w.action,
+                    status=w.status,
+                    attempts=w.attempts,
+                    due=w.due if w.status == "pending" else None,
+                )
+                for w in db.scalars(
+                    select(Intent).where(Intent.case == id).order_by(Intent.revision)
+                )
+            ],
             call=c.data.get("call_result") or c.data.get("call"),
             events=c.data["events"],
             state=c.data["state"],
@@ -480,6 +515,7 @@ def manage(id: str, action: str, body: Text):
 
 
 class Demo(BaseModel):
+    brand: str = ""
     simulate: bool = False
     reason: str
     language: str
@@ -492,6 +528,8 @@ def demo(body: Demo):
         raise HTTPException(503, "Set TMS_API_KEY")
     if body.reason not in list(languages["en"])[:5] or body.language not in languages:
         raise HTTPException(422)
+    if body.brand and not BRANDS.get(body.brand, {}).get("example"):
+        raise HTTPException(422)
     event = TMS(key).request(
         "sandbox/ndr",
         dict(
@@ -501,6 +539,8 @@ def demo(body: Demo):
         ),
         secrets.token_hex(16),
     )
+    if body.brand:
+        event["brand"] = body.brand
     if body.language == "hinglish":
         event["customer"]["preferred_language"] = "hinglish"
     return start(event, key, "demo", body.simulate)
