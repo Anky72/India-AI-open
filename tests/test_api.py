@@ -115,3 +115,51 @@ def test_ingest_and_reminder(client, monkeypatch):
     assert d["state"] == "needs_ops"
     assert sum(x["kind"] == "reminder" for x in d["events"]) == 1
     assert not w
+
+
+def test_fresh_eval_shared_effects(client):
+    c, w = client
+    base = "/api/eval/conversations"
+
+    def start():
+        return c.post(base, json=dict(awb="same", tms_api_key="dummy")).json()
+
+    def say(a, t):
+        return c.post(
+            base + "/" + a["conversation_id"] + "/messages", json={"text": t}
+        ).json()["messages"]
+
+    a = start()
+    say(a, "pay online")
+    b = start()
+    assert a["conversation_id"] != b["conversation_id"]
+    assert b["messages"] == a["messages"]
+    say(b, "yes")
+    assert not w
+    say(a, "yes")
+    say(b, "prepaid")
+    say(b, "yes")
+    assert w == ["shipments/same/payment-mode"]
+    say(b, "STOP")
+    muted = start()
+    assert muted["conversation_id"] != b["conversation_id"] and muted["messages"] == []
+    assert say(a, "cancel") == []
+    assert w == ["shipments/same/payment-mode", "shipments/same/opt-out"]
+
+
+def test_parallel_replay_schedule(client):
+    from app.rules import options, today
+
+    c, w = client
+    base = "/api/eval/conversations"
+
+    def schedule(_):
+        thread = c.post(base, json=dict(awb="order", tms_api_key="dummy")).json()
+        path = base + "/" + thread["conversation_id"] + "/messages"
+        for text in (options(today())[1] + " morning", "yes"):
+            assert c.post(path, json={"text": text}).json()["messages"]
+        return thread["conversation_id"]
+
+    with ThreadPoolExecutor(2) as pool:
+        assert len(set(pool.map(schedule, range(2)))) == 2
+    assert w == ["shipments/order/reattempt"]

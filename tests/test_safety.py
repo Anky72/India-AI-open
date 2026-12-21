@@ -37,13 +37,14 @@ def test_private(monkeypatch, caplog):
         "Riya Nair",
         "1234567890",
         "22 Park Road",
-        "retry later",
+        "could the courier swing around later",
         "घर 23",
         "Tower B",
-        "Kumar retry later",
+        "Kumar could the courier swing around later",
     ]:
         play(state(), t)
-    assert len(calls) == 1
+    assert len(calls) == 2
+    assert all("swing around later" in c["messages"][0]["content"] for c in calls)
     for part in ("Riya", "1234567890", "Park Road", "Kumar", "Tower", "घर"):
         assert part not in str(calls) + caplog.text
 
