@@ -72,7 +72,15 @@ def test_model_redaction_and_consent(monkeypatch):
     calls = []
 
     def fake(*args, **kw):
-        calls.append(kw["json"]["messages"][0]["content"])
+        assert (
+            args[0]
+            == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"
+        )
+        assert kw["headers"]["x-goog-api-key"] == "test"
+        config = kw["json"]["generationConfig"]
+        assert config["responseMimeType"] == "application/json"
+        assert "intent" in config["responseJsonSchema"]["required"]
+        calls.append(kw["json"]["contents"][0]["parts"][0]["text"])
         guess = dict(
             intent="reattempt",
             date_expression="tomorrow",
@@ -84,18 +92,26 @@ def test_model_redaction_and_consent(monkeypatch):
         return httpx.Response(
             200,
             json=dict(
-                usage=dict(input_tokens=1, output_tokens=1),
-                content=[dict(text=json.dumps(guess))],
+                usageMetadata=dict(
+                    promptTokenCount=16, candidatesTokenCount=5, thoughtsTokenCount=2
+                ),
+                candidates=[
+                    dict(
+                        finishReason="STOP",
+                        content=dict(parts=[dict(text=json.dumps(guess))]),
+                    )
+                ],
             ),
         )
 
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
     monkeypatch.setattr(httpx, "post", fake)
     d = state()
     assert not play(
         d,
         "I am Riya Nair, +91 99999 99999, 16 Lake Road, Pune. Could the courier swing by at sunrise instead?",
     )[1]
+    assert (d["input_tokens"], d["output_tokens"]) == (16, 7)
     assert calls and "sunrise" in calls[0].lower()
     for x in ["riya", "nair", "999", "16", "lake", "pune"]:
         assert x not in calls[0].lower()

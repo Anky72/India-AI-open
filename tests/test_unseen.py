@@ -10,7 +10,7 @@ assert len(set(t for _, _, t in rows)) == len(rows) == 50
     "lang,label,text", rows, ids=[f"{l}-{i+1}-{k}" for i, (l, k, _) in enumerate(rows)]
 )
 def test_unseen(lang, label, text, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     d = state(lang=lang)
     if label in ("yes", "change", "guard"):
         play(d, "tomorrow morning")
