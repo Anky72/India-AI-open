@@ -1,0 +1,25 @@
+miss	date	I won't be at home tomorrow morning	कल मैं घर पर नहीं रहूँगी	Kal ghar par nahi milunga	நாளை வீட்டில் இருக்க மாட்டோம்
+miss	evening	I'm away today, tomorrow evening works	आज नहीं कल शाम ठीक रहेगा	Aaj nahi kal evening le aao	இன்று வேண்டாம் நாளை மாலை வரலாம்
+miss	morning	Try my door tomorrow morning please	कल सुबह दरवाजे पर आइए	Kal subah parcel la sakte ho	நாளை காலை வீட்டுக்கு கொண்டு வாருங்கள்
+miss	rto	I never placed this order	मैंने यह ऑर्डर कभी नहीं किया	Maine ye order kabhi nahi kiya	நான் இந்த ஆர்டர் பண்ணவே இல்லை
+miss	opt	Never text me again please	कृपया अब संदेश न भेजें	Mujhe ab msg mat karo	இனிமேல் செய்தி அனுப்பாதே
+addr	behind	Flat 91, behind Lake School, 411021	घर 91, स्कूल के पीछे, 411021	Flat 91, school ke peeche, 411021	வீடு 91, பள்ளி பின்னால், 411021
+addr	beside	Unit 92, beside City Bank, 411021	घर 92, बैंक के बगल में, 411021	Unit 92, bank ke bagal mein, 411021	வீடு 92, வங்கி பக்கத்தில், 411021
+addr	opposite	House 93, opposite Post Office, 411021	घर 93, डाकघर के सामने, 411021	House 93, post office ke saamne, 411021	வீடு 93, தபால் நிலையம் எதிரில், 411021
+addr	pincode	Flat 94, behind Violet Hall	घर 94, भवन के पीछे	Flat 94, hall ke piche	வீடு 94, மண்டபம் பின்னால்
+addr	line1	Near Cedar Plaza, 411021	बाजार के पास, 411021	Bazaar ke paas, 411021	சந்தை அருகில், 411021
+ref	rto	I didn't place any order	मैंने कोई ऑर्डर नहीं किया	Maine kuch bhi order nahi kiya	நான் எதுவும் ஆர்டர் செய்யவே இல்லை
+ref	rto	Please cancel it, I don't need it	रद्द करो मुझे यह नहीं चाहिए	Cancel kar do mujhe nahi chahiye	ரத்து செய்யவும் இது எனக்கு வேண்டாம்
+ref	rto	Send this back to the seller	इसे विक्रेता को वापस कर दो	Isko wapas bhej dijiye	இதை திருப்பி அனுப்பவும்
+ref	date	Yes I still want this parcel	हाँ यह मुझे चाहिए	Haan mujhe ye chahiye	ஆம் இது எனக்கு வேண்டும்
+ref	evening	Refused earlier, retry tomorrow evening	पहले मना किया था अब कल शाम फिर से लाना	Pehle mana kiya tha ab kal shaam dobara bhejna	முன்பு மறுத்தேன் இப்போது நாளை மாலை மீண்டும் அனுப்புங்கள்
+cod	morning	I cannot use UPI, come tomorrow morning	यूपीआई नहीं चलेगा, कल सुबह आना	Online nahi hoga, kal subah aao	ஆன்லைனில் தர முடியாது, நாளை காலை வரவும்
+cod	prepaid	May I pay the courier online now	क्या अभी ऑनलाइन दे दूँ	Abhi UPI se kar deta hun	இப்போது ஆன்லைனில் செலுத்துகிறேன்
+cod	prepaid	Send a payment link for my parcel	यूपीआई लिंक अभी भेजें	UPI wala link de dena	யுபிஐ இணைப்பு இப்போது அனுப்பு
+cod	evening	Can't pay online today, tomorrow evening is good	आज ऑनलाइन नहीं, कल शाम आओ	UPI nahi chalega, kal shaam aana	ஆன்லைனில் முடியாது, நாளை மாலை அனுப்பு
+cod	clarify	Should I pay online or return the parcel	ऑनलाइन दूँ या वापस कर दूँ	Online karu ya wapas bheju	ஆன்லைனில் தரவா அல்லது ரத்து செய்யவா
+future	evening	Not the morning, tomorrow evening instead	सुबह नहीं कल शाम आइए	Subah nahi kal shaam kar dena	காலை இல்லை நாளை மாலை வேண்டும்
+future	afternoon	Bring it tmrw afternoon	कल दोपहर तक भेजें	Kal dopahar mein deliver karna	நாளை மதியம் தரவும்
+future	morning	I am unavailable today, try tomorrow morning	आज घर पर नहीं हूँ, कल सुबह आइए	Aaj ghar pe nahi hu, kal subah kar do	இன்று வீட்டில் இல்லை, நாளை காலை வாருங்கள்
+future	date	I will not be home tomorrow at all	कल घर पर नहीं रहेंगे	Kal ghar pe nahi honge	நாளை வீட்டில் இல்லை
+future	clarify	Tomorrow morning or evening might work	कल सुबह या शाम में आना	Kal subah ya shaam decide nahi	நாளை காலை அல்லது மாலை வரவும்
