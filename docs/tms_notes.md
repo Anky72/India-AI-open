@@ -1,0 +1,8 @@
+# Live probe · 21 December 2026
+The supplied task host https://d2fx6o52qv8n2b.cloudfront.net served the documented routes. Pack README lists d1koyi9gmfyw6w.cloudfront.net instead. Override TMS_BASE_URL to switch. Fresh POST /v1/sandbox/tenants returned tenant_id, api_key and ndr_events. Bearer auth worked. Values identifying customers and payment links omitted.
+
+POST /v1/sandbox/ndr returned 201 with a single object containing ndr_id, awb, brand, reason_code, courier_remark, attempt_no, attempted_at, payment_mode, cod_amount, customer {name,phone,preferred_language}, address {line1,city,pincode}, items. GET /v1/ndr?awb=… returned that object with status open in data, page 1, per_page 1, total 1, next_page null. Asking per_page=1 without AWB gave total 2001 and next_page 2.
+GET /v1/pincodes/560038 returned {"pincode":"560038","valid":true,"serviceable":true}. 999999 was valid but unserviceable.
+
+Two identical POST reattempts for 2026-12-22 morning with one Idempotency-Key returned HTTP 200 twice. GET shipment showed exactly one REATTEMPT_SCHEDULED event. This demonstrates same-key replay on this shipment only. No TTL guarantee.
+Writes returned awb,status,next_attempt {date,slot},address,payment_mode,payment_link, opted_out. Address added landmark. Payment became PREPAID_PENDING. Both retained REATTEMPT_SCHEDULED status. Return changed status to RTO_CONFIRMED and opt-out set opted_out true. Shipment GET adds brand, cod_amount and timeline [{at,event,detail}]. Observed DELIVERY_FAILED, REATTEMPT_SCHEDULED, ADDRESS_UPDATED, PAYMENT_LINK_SENT, RTO_CONFIRMED and CUSTOMER_OPTED_OUT. Never log detail.
