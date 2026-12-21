@@ -60,7 +60,7 @@ One worker only. Shipment and contact locks, scheduler and rolling rate budget a
 |REMINDER_MINUTES|30 by default. One reminder after this delay, desk after another interval. Checked every 30 seconds.|
 |WEBHOOK_SECRET|Optional random secret. Register the HTTPS URL ending in /api/webhooks/{secret} via POST /v1/webhooks with a JSON url field and tenant bearer auth. Notifications trigger a fresh open-feed poll. Keep URLs out of logs.|
 |ENABLE_EVAL_HOOKS|Only literal true enables the grader routes. Enabled by setup and Render blueprint. Disable outside grading.|
-|ANTHROPIC_API_KEY, LLM_MODEL|Optional classification only. Default claude-haiku-5-5 from the brief. Model availability unverified. Missing key uses rules.|
+|GEMINI_API_KEY|Optional Gemini 3.1 Flash-Lite classification of unclear messages. Missing key, exhausted quota or invalid output falls back to clarification and ops.|
 |INPUT_INR_PER_M, OUTPUT_INR_PER_M, MESSAGE_INR|INR per million input or output tokens and per outbound message. Unpriced spend shows a dash. No vendor rates assumed.|
 |APP_URL|Smoke tests default to http://localhost:8000. Set to your trusted deployed origin to repeat there.|
 
@@ -72,7 +72,7 @@ Every eval start creates an independent draft and timeline. Automatic polling st
 
 An explicit messaging opt-out takes effect immediately. Ambiguous stop requests and conflicting actions ask for clarification. A date correction retains an existing slot and prompts for confirmation again.
 
-Set ANTHROPIC_API_KEY privately to classify unclear messages. Without it the service uses rules and escalates unresolved messages. The classifier receives only the redacted current message, with known shipment tokens removed using salted fingerprints. The filter drops likely identity and address clauses and strips phone numbers. This heuristic can miss unmarked third-party names or unfamiliar address formats. Validate on representative private data before enabling external inference outside the pilot. The model cannot confirm, opt out, or write directly.
+Use synthetic demo data only. Google may review free-tier inputs and outputs. Use an unbilled Google AI Studio project and set GEMINI_API_KEY in private service variables to classify unclear messages. Without it the service uses rules and escalates unresolved messages. The classifier receives only the redacted current message, with known shipment tokens removed using salted fingerprints. The filter drops likely identity and address clauses and strips phone numbers. This heuristic can miss unmarked third-party names or unfamiliar address formats. Validate on representative private data before enabling external inference outside the pilot. The model cannot confirm, opt out, or write directly.
 
 ## Tests and scores
 
