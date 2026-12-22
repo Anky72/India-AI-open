@@ -52,8 +52,7 @@ def client(tmp_path, monkeypatch):
 
 def test_takeover(client):
     c, w = client
-    assert c.get("/api/ops").status_code == 401
-    c.headers["Authorization"] = "Bearer test"
+    assert c.get("/api/ops").status_code == 200
     id = c.post("/api/demo", json=dict(reason="ADDRESS_ISSUE", language="en")).json()[
         "conversation_id"
     ]
@@ -103,7 +102,6 @@ def test_ingest_and_reminder(client, monkeypatch):
     api = m.TMS("dummy")
     for awb in ("A", "A", "B", "C"):
         m.ingest(api.lookup(awb), "dummy")
-    c.headers["Authorization"] = "Bearer test"
     rows = c.get("/api/ops").json()["cases"]
     assert len(rows) == 2
     path = "/api/ops/" + rows[0]["id"]
@@ -193,7 +191,6 @@ def test_skip_idle_and_wake_on_commit(client, monkeypatch):
 )
 def test_simulated_call(client, finish, path):
     c, w = client
-    c.headers["Authorization"] = "Bearer test"
     id = c.post(
         "/api/demo", json=dict(reason="CUSTOMER_REFUSED", language="en", simulate=True)
     ).json()["conversation_id"]

@@ -59,13 +59,12 @@ from test_api import client
 
 def test_isolated_lab_and_filtered_api(client):
  c,writes=client
- assert c.post("/api/simulate/lost").status_code==401
- c.headers["Authorization"]="Bearer test"
  assert c.post("/api/simulate/lost").json()["effects"]==1
  assert c.post("/api/simulate/unknown").status_code==422
  assert not c.get("/api/ops").json()["cases"] and not writes
  c.post("/api/demo",json=dict(reason="CUSTOMER_REFUSED",language="en"))
  c.post("/api/eval/conversations",json=dict(awb="eval",tms_api_key="dummy"))
+ assert {row["source"] for row in c.get("/api/ops").json()["cases"]} == {"demo","eval"}
  for source in ["demo","eval"]:
   report=c.get("/api/ops",params=dict(source=source)).json()
   assert len(report["cases"])==1 and report["cases"][0]["source"]==source

@@ -6,45 +6,13 @@ body {
   color: #172c37;
   font: 14px/1.5 system-ui;
 }
-header,
-.intro {
+header {
   background: #112d36;
   color: white;
   display: flex;
   align-items: center;
   gap: 18px;
   padding: 13px 3%;
-}
-.intro {
-  min-height: 100%;
-  align-items: start;
-  padding: 10%;
-  flex-direction: column;
-  justify-content: space-between;
-  background:
-    radial-gradient(ellipse at bottom right, #176f67, transparent 64%), #102b36;
-}
-.eyebrow {
-  font-size: 12px;
-  letter-spacing: 2px;
-  color: #9be1cf;
-  margin-bottom: 20px;
-}
-h1 {
-  font-size: clamp(38px, 5.2vw, 92px);
-  line-height: 1.06;
-  font-weight: 700;
-  letter-spacing: -0.05em;
-}
-em {
-  color: #ffb77f;
-  font-family: Georgia;
-  font-weight: 400;
-}
-.login {
-  width: min(85%, 380px);
-  margin: auto;
-  padding: 36px 0;
 }
 .logo,
 button {
@@ -237,9 +205,6 @@ time {
   }
   .metrics b {
     font-size: 15px;
-  }
-  .intro {
-    padding: 24px;
   }
   header {
     gap: 10px;
