@@ -2,10 +2,8 @@ import React, { useState as state, useEffect as effect, useRef } from "react";
 import {
   Phone, PhoneOff, PackageCheck,
   Send,
-  LogOut,
   ShieldCheck,
   Plus,
-  MessageCircle,
   ArrowUpRight,
   Clock3,
   Search,
@@ -41,22 +39,16 @@ const time = (x) =>
     timeZone: "Asia/Kolkata",
   });
 const chatId = location.hash.slice(1);
-let password = "";
 async function api(path, data) {
   const r = await fetch("/api/" + path, {
     method: data ? "POST" : "GET",
     headers: {
       "Content-Type": "application/json",
-      Authorization: "Bearer " + password,
     },
     body: JSON.stringify(data),
   });
   if (!r.ok)
-    throw Error(
-      r.status === 401
-        ? "Check the desk password."
-        : (await r.json()).detail || "Request failed",
-    );
+    throw Error((await r.json()).detail || "Request failed");
   return r.json();
 }
 function useLive(path) {
@@ -88,61 +80,6 @@ function Logo() {
         Rescue<span className="text-orange-500">.</span>
       </b>
     </div>
-  );
-}
-function Login({ enter }) {
-  const [error, fail] = state("");
-  return (
-    <main className="grid md:grid-cols-2 min-h-screen">
-      <section className="intro">
-        <Logo />
-        <div>
-          <p className="eyebrow">DELLIVERY &nbsp; / &nbsp; LAST MILE</p>
-          <h1>
-            Give every
-            <br />
-            delivery a<br />
-            <em>second chance.</em>
-          </h1>
-        </div>
-        <div className="flex items-center gap-3">
-          <MessageCircle /> Customer chat &nbsp; · &nbsp; Operations desk
-        </div>
-      </section>
-      <form
-        className="login"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          password = e.target.password.value;
-          try {
-            await api("ops");
-            enter(true);
-          } catch (err) {
-            fail(err.message);
-          }
-        }}
-      >
-        <Headset size={34} color="#147365" />
-        <h2 className="text-3xl font-bold mt-6">Desk sign in</h2>
-        <p className="mb-8 mt-2 text-slate-500">
-          Review failed attempts and help customers.
-        </p>
-        <label>
-          Operations password
-          <input
-            className="w-full mt-2 mb-4"
-            name="password"
-            type="password"
-            required
-            autoComplete="current-password"
-          />
-        </label>
-        <button className="w-full">
-          Open workspace <ChevronRight size={17} />
-        </button>
-        <p role="alert">{error}</p>
-      </form>
-    </main>
   );
 }
 function Composer({ send }) {
@@ -483,7 +420,7 @@ function Recovery({data}) {
   </details>
 }
 
-function Desk({ exit }) {
+function Desk() {
   const [scope, limit] = state({source:"", start:"", end:""}),
     [d, load, error] = useLive("ops?"+new URLSearchParams(scope)),
     [prioritize, sortQueue]=state(false),
@@ -512,13 +449,6 @@ function Desk({ exit }) {
         <button className="ml-auto" onClick={() => toggle(!demo)}>
           <Plus size={16} />
           Demo chat
-        </button>
-        <button
-          className="!bg-transparent !px-1"
-          aria-label="Sign out"
-          onClick={exit}
-        >
-          <LogOut size={18} />
         </button>
       </header>
       <main className="max-w-[1560px] mx-auto p-4 md:px-8">
@@ -675,18 +605,6 @@ function Desk({ exit }) {
   );
 }
 function App() {
-  const [ok, enter] = state(false);
-  return chatId ? (
-    <Chat />
-  ) : ok ? (
-    <Desk
-      exit={() => {
-        password = "";
-        enter(false);
-      }}
-    />
-  ) : (
-    <Login enter={enter} />
-  );
+  return chatId ? <Chat /> : <Desk />;
 }
 createRoot(document.getElementById("root")).render(<App />);
