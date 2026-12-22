@@ -26,7 +26,7 @@ const eventNames = {
   received:"Failed delivery received", bot:"Agent message", customer:"Customer reply",
   ops:"Operator message", extraction:"Detected action and state", intent:"Saved TMS request",
   attempt:"TMS request attempt", http:"TMS HTTP error", uncertain:"Response lost or invalid",
-  retry:"Retry after backoff", "timeline match":"Already in shipment history?",
+  retry:"Retry after backoff", "reconciled":"Verified in TMS history · repeat write avoided", "timeline match":"Already in shipment history?",
   takeover:"Operator took control", released:"Automation resumed", unanswered:"No reply after reminder",
   "payment-mode":"Payment change", rto:"Return to origin", reattempt:"New attempt", address:"Address update",
   "Demo call":"Simulated call", "Demo result":"Simulation result",
@@ -70,9 +70,11 @@ function useLive(path) {
       })
       .catch((e) => fail(e.message));
   effect(() => {
-    load();
-    let id = setInterval(load, 4000);
-    return () => clearInterval(id);
+    let active=true;
+    const poll=()=>api(path).then(result=>{if(active){set(result);fail("")}}).catch(e=>{if(active)fail(e.message)});
+    poll();
+    let id = setInterval(poll, 4000);
+    return () => {active=false;clearInterval(id)};
   }, [path]);
   return [data, load, error];
 }
@@ -326,7 +328,7 @@ function Detail({ item, reload }) {
     reload();
   }
   return (
-    <section className="detail">
+    <section className="detail min-w-0">
       <div className="flex flex-wrap items-center justify-between p-4 gap-2 border-b">
         <div>
           <b>{item.awb}</b>
@@ -372,6 +374,12 @@ function Detail({ item, reload }) {
         <span className="ml-auto text-xs">IST</span>
       </div>
       {error}
+      {d.handover && <details key={item.id} className="px-4 py-2 border-y bg-slate-50 text-sm">
+        <summary className="cursor-pointer font-semibold">Handover · {label(item.reason)} · {label(item.lang)}</summary>
+        <p className="my-1">{d.handover.next}</p>
+        <small>Attempt {d.handover.attempt || "—"} · {d.handover.method} · {label(d.handover.action)} · {d.handover.write}</small>
+        <small>Collected fields · {d.handover.collected.map(k=>k==="line1"?"address":label(k)).join(", ") || "None"}</small>
+      </details>}
       {d.attention_reason && <div className="px-4 py-2 bg-amber-50 text-amber-900 text-sm">{d.attention_reason}</div>}
       {timeline ? (
         <div className="overflow-auto px-5">
@@ -431,8 +439,54 @@ function Demo({ done }) {
     </form>
   );
 }
+function Lab(){
+  const [report,show]=state(null), [busy,wait]=state(false);
+  async function run(scenario){
+    wait(true);show(null);
+    try{show(await api("simulate/"+scenario,{}))}
+    catch(e){show({error:e.message})}
+    finally{wait(false)}
+  }
+  return <details className="mt-3 text-sm">
+    <summary className="cursor-pointer font-semibold">Test a failure · isolated simulation</summary>
+    <p className="my-2">Synthetic shipment and in-memory TMS. No customer messages or saved changes.</p>
+    <div className="flex flex-wrap gap-2">{Object.entries({lost:"Lost acknowledgement",500:"HTTP 500",duplicate:"Duplicate submission",pincode:"Unserved PIN",silence:"No reply"}).map(([k,v])=>
+      <button type="button" key={k} disabled={busy} onClick={()=>run(k)}>{v}</button>)}</div>
+    <div aria-live="polite" className="my-2">{busy?"Running…":report?.error || (report && <>
+      <b>{report.result}</b> · {report.posts} POST · {report.reads} GET · {report.effects} booking(s) · {report.reminders} reminder(s)
+      <ol>{report.events.map((x,i)=><li key={i}>{eventTitle(x.kind)} {String(x.value)}</li>)}</ol>
+    </>)}</div>
+  </details>
+}
+function Recovery({data}) {
+  if (!data?.stages) return null;
+  const {stages,exposure,verified,self_service,within_budget} = data;
+  const inr = v => "₹"+v.toLocaleString("en-IN");
+  return <details className="bg-white border rounded-xl px-4 py-3 mt-3 text-sm">
+    <summary className="cursor-pointer font-semibold">Recovery funnel &amp; business impact · {stages.Rescued} rescues
+      {within_budget!==null && <span className={within_budget?"text-teal-700":"text-amber-800"}> · {within_budget?"Within":"Above"} ₹10 per rescue</span>}
+    </summary>
+    <div className="grid md:grid-cols-2 gap-6 pt-4">
+      <div>{Object.entries(stages).map(([k,v])=><div key={k} className="flex items-center gap-3 mb-2">
+        <span className="w-28">{k}</span>
+        <div className="flex-1 h-2 bg-slate-100 rounded-full"><div className="bg-teal-600 h-2 rounded-full" style={{width:(100*v/Math.max(1,stages.Cases))+"%"}}/></div>
+        <b>{v}</b>
+      </div>)}</div>
+      <div><small>Potential return freight exposure</small>
+        <b className="text-xl">{inr(exposure[0])} – {inr(exposure[1])}</b>
+        <p className="text-xs text-slate-600 mt-1 mb-3">At ₹150–200 per case if every rescue prevents a return. Delivery and savings remain unverified.</p>
+        <p>{self_service} resolved without operator intervention</p>
+        <p>{verified} cases verified against TMS history after uncertain writes</p>
+        <small>Counts include replay sessions. Returns count as accepted, opt-outs are excluded from confirmations.</small>
+      </div>
+    </div>
+  </details>
+}
+
 function Desk({ exit }) {
-  const [d, load, error] = useLive("ops"),
+  const [scope, limit] = state({source:"", start:"", end:""}),
+    [d, load, error] = useLive("ops?"+new URLSearchParams(scope)),
+    [prioritize, sortQueue]=state(false),
     [filters, set] = state({}),
     [id, select] = state(""),
     [demo, toggle] = state(false),
@@ -446,6 +500,7 @@ function Desk({ exit }) {
       c.awb.toLowerCase().includes(search.toLowerCase()) &&
       Object.entries(filters).every(([k, v]) => !v || c[k] === v),
   );
+  if(prioritize) list.sort((a,b)=>(b.priority?.rank||0)-(a.priority?.rank||0));
   const item = list.find((c) => c.id === id) || list[0];
   return (
     <>
@@ -470,10 +525,11 @@ function Desk({ exit }) {
         {demo && (
           <Demo
             done={(id) => {
+              limit({source:"demo",start:"",end:""});
               select(id);
               set({});
               find("");
-              load();
+              if(scope.source==="demo"&&!scope.start&&!scope.end) load();
               toggle(false);
             }}
           />
@@ -484,28 +540,39 @@ function Desk({ exit }) {
             {error || "●  Live · every 4s"}
           </span>
         </div>
+        <section aria-label="Report filters" className="flex flex-wrap items-center gap-3 mb-3 text-sm">
+          <label>Report <select value={scope.source} onChange={e=>limit({...scope,source:e.target.value})}>
+            <option value="">All sources</option><option value="auto">Operations</option>
+            <option value="demo">Demo</option><option value="eval">Evaluation</option>
+          </select></label>
+          {["start","end"].map(k=><label key={k}>{k==="start"?"From":"To"} <input type="date" value={scope[k]} onChange={e=>limit({...scope,[k]:e.target.value})}/></label>)}
+          <span className="text-xs text-slate-500">Case creation · IST · {d.cases.length} cases</span>
+          {scope.start && scope.end && scope.end<scope.start && <span role="alert">End date precedes start date</span>}
+        </section>
         <div className="metrics">
           {Object.entries(d.metrics).map(([k, v]) => (
-            <div key={k}>
+            <div key={k} className={k.includes("cost")||k.includes("production")?"bg-teal-50":""}>
               <small>{k}</small>
               <b>{v}</b>
               {k==="Actual pilot cost" && <small>{d.costs?.pilot_source}</small>}
             </div>
           ))}
         </div>
+        <Recovery data={d.costs}/>
+        <Lab/>
         <details className="text-xs text-slate-600 my-3">
           <summary className="cursor-pointer">How metrics are counted</summary>
-          Across all cases, contacted means an outgoing chat message, resolved
+          SLA measures time from recorded delivery failure to first outbound chat, not customer receipt. Missing timestamps show Unknown. Across this report, contacted means an outgoing chat message, resolved
           means a successful action including returns, rescued means an accepted
           slot, address or payment change. Scheduled counts slots. Delivery data
           is unavailable. Median runs from chat creation to the latest
           successful resolution. Opt-outs count suppressed chats. Open errors
           include pending and rejected requests.
           {d.costs && <div className="mt-3 grid gap-2 leading-relaxed">
-            <p><strong>Pilot spend</strong> covers chat and AI only. {d.costs.pilot_source==="Free tier assumed" ?
+            <p><strong>Pilot spend</strong> covers all sources and dates for chat and AI. Each report models its own free allowance. {d.costs.pilot_source==="Free tier assumed" ?
               "Web chat is simulated and Gemini is assumed free. Billing is not connected." :
               "The operator supplied the cumulative amount."}</p>
-            <p><strong>Estimated production cost</strong> uses all cases, including unsuccessful outreach.
+            <p><strong>Estimated production cost</strong> uses the selected report, including unsuccessful outreach.
               {" "}Gemini 3.1 Flash-Lite {d.costs.llm} + WhatsApp India {d.costs.messages}, divided by {d.costs.rescues} accepted rescues. Totals use unrounded amounts.</p>
             <p>{d.costs.input_tokens.toLocaleString()} input and {d.costs.output_tokens.toLocaleString()} output tokens at ₹{d.costs.rates[0]} and ₹{d.costs.rates[1]} per million.
               {" "}{d.costs.billable} billable messages at ₹{d.costs.rates[2]} each. {d.costs.free} free replies under the monthly allowance.
@@ -555,11 +622,18 @@ function Desk({ exit }) {
             />
             Needs attention
           </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={prioritize} onChange={e=>sortQueue(e.target.checked)}/>
+            Priority first
+          </label>
+          <button className="!text-teal-800 !bg-transparent text-xs" onClick={()=>{
+            set({}); find(""); sortQueue(false); limit({source:"",start:"",end:""});
+          }}>Clear filters</button>
         </div>
         <div className="board">
-          <aside>
-            <div className="p-4 font-bold border-b">
-              Shipments · {list.length}
+          <aside aria-label="Shipment queue">
+            <div className="p-4 font-bold border-b bg-white sticky top-0 z-10">
+              Cases · {list.length}
             </div>
             {list.map((c) => (
               <button
@@ -572,8 +646,12 @@ function Desk({ exit }) {
                   <time>{time(c.created)}</time>
                 </div>
                 <div>
-                  {c.brand} · {label(c.reason)}
+                  {c.brand} · {label(c.reason)} · {c.source}
                 </div>
+                {c.priority && <small className={c.priority.level==="High"?"text-red-700":c.priority.level==="Watch"?"text-amber-700":"text-slate-500"}>
+                  {c.priority.level} · 30 min SLA {c.priority.sla}{c.priority.minutes!=null && " · "+c.priority.minutes+" min"}
+                  {c.priority.reasons.length>0 && " · "+c.priority.reasons.join(", ")}
+                </small>}
                 <span className={c.attention ? "warn" : ""}>
                   {label(c.state)}
                   {c.attention_reason && <small>{c.attention_reason}</small>}

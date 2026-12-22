@@ -150,13 +150,13 @@ week = [
 slots = {
     "morning": "mornin[g]?|subah|subha|सुबह|காலை",
     "afternoon": "afternoon|dopahar|dopehar|दोपहर|மதியம்",
-    "evening": "evening|\\beve\\b|evning|after 5|shaam|sham|शाम|மாலை",
+    "evening": "evening|\\beve\\b|evning|after (?:5|6|7)(?: ?pm)?\\b|shaam|sham|शाम|மாலை",
 }
 yes += r"|yes (?:correct|please|confirm)|ha+n?(?: sahi hai| ji)?|ji haan|theek hai|हाँ(?: सही है)?|हां(?: सही है)?|सही है|ஆம்(?: சரி)?|சரி"
 no += "|nahi|nahin|नहीं|இல்லை"
 refuse += "|nahi chahiye|wapas|nahi kiya|नहीं चाहिए|वापस|रद्द|ऑर्डर नहीं|வேண்டாம்|திருப்பி|ரத்து|ஆர்டர் செய்யவில்லை|did not order"
 pay += "|ऑनलाइन|यूपीआई|ஆன்லை|யுபிஐ"
-offer += "|छूट|रिफंड|मुफ्त|தள்ளுபடி|இலவச"
+offer += r"|(?:पैसे|रकम|रुपये) वापस|paise wa?apas|पैसा वापस|छूट|रिफंड|मुफ्त|தள்ளுபடி|இலவச"
 abuse += r"|\bhell\b|pagal|bekaar|bekar|bakwas|बेवकूफ|बेकार|பயனற்ற|முட்டாள்"
 offtopic += "|मैच|மேட்ச்|recommend|accha phone"
 
@@ -195,7 +195,7 @@ contact_stop = (
     r"\b(?:do not|don't|never) send (?:me )?(?:any |more |any more )?(?:whatsapp )?(?:messages?|texts?|notifications?)\b|"
     r"(?:messages?|msgs?|sms|whatsapp) (?:mat kar|mat kro|na kar)|"
     r"(?:मैसेज|मेसेज|संदेश) (?:मत कर|न भेज|ना भेज)|"
-    r"(?:செய்தி|மெசேஜ்)(?:கள்|களை)? அனுப்பாத|"
+    r"(?:செய்தி|மெசேஜ்|தகவல்)(?:கள்|களை)? அனுப்பாத|"
     r"\b(?:stop|quit) (?:contacting|messaging|texting|calling|sending (?:me )?(?:whatsapp )?(?:messages?|texts?|notifications?))\b|"
     r"\b(?:do not|don't|dont|never) (?:contact|message|text|call) me\b|"
     r"\bno more (?:messages|texts|notifications)\b|"
@@ -206,6 +206,10 @@ contact_stop = (
 
 
 def opt_out(t):
+    # Conjunctions between contact channels are not alternative intentions.
+    channel=r"(?:contact|call|text|messag(?:e|ing)|phon(?:e|ing)|email)(?:ing)?"
+    t=re.sub(rf"\b({channel})(?: me)? (?:and|or) ({channel})\b",r"\2",t)
+
     if re.search(
         r"\b(?:don't|dont|do not|not|never|can't) (?:want (?:you )?to )?(?:stop|unsubscribe|opt[ -]?out)|\b(?:if|unless|should|maybe|said|told|asked|yesterday|continue|or|how|why|meaning|example|what if)\b",
         t,
@@ -230,7 +234,7 @@ retry = (
     r"\b(?:retry|re-?attempt|re-?deliver|reschedule|try again|(?:send|bring|deliver|come|try)(?: (?:it|the parcel|my order))? again|"
     r"(?:dobara|dubara|phir se|fir se) (?:bhej\w*|deliver\w*))\b|दोबारा|फिर से|மீண்டும்"
 )
-refuse += r"|\b(?:never|did not|didn't) (?:place[d]?|make|made) (?:\w+ ){0,3}order\b|send (?:this|the parcel) back|ऑर्डर (?:कभी |ही )?नहीं किया|ஆர்டர் (?:பண்ண|செய்ய)(?:வே)?\s*இல்லை"
+refuse += r"|\b(?:never|did not|didn't) (?:place[d]?|make|made) (?:\w+ ){0,3}order\b|send (?:this|the parcel) back|ऑर्डर (?:मैंने |हमने )?(?:कभी |ही )?नहीं किया|ஆர்டர் (?:நான் |நாங்கள் )?(?:பண்ண|செய்ய)(?:வில்லை|(?:வே)?\s*இல்லை)"
 address_hint = r"behind|beside|opposite|next to|के पीछे|के बगल|के सामने|பின்னால்|பக்கத்தில்|எதிரில்|ke (?:peeche|piche|bagal|saamne)|\b(?:address|flat|pin\s*code|near|landmark|house number)\b|पता|முகவரி|के पास|அருகில்|ke paas"
 negative = (
     r"\b(?:can't|cant|cannot|unable to|don't|dont|do not|not|never|won't|wont|didn't|did not|no)\s+"
@@ -238,6 +242,8 @@ negative = (
     r"(?:cancel|return|refus\w*|deliver|receive|accept|come|retry|send|home|at home|around|available|there|free|in town|pay|online|prepaid|upi|payment link)\b|"
     r"\b(?:unavailable|out of town|away from home)\b|"
     r"(?:cancel|return|रद्द) (?:mat|मत|nahi(?! chahiye)|नहीं(?! चाहिए))|(?:upi|online|prepaid|ghar|available|घर|ऑनलाइन|यूपीआई).{0,24}(?:nahi|nahin|mat |नहीं|मत )|"
+    r"(?:ரத்து|திருப்பி).{0,18}(?:செய்யாத|அனுப்பாத|வேண்டாம்)|"
+    r"\b(?:online|upi|prepaid|payment link)(?: payment)? (?:is |was )?(?:not|isn.t|won.t|impossible|unavailable)\b|"
     r"(?:வீட்டில்|ஆன்லை).{0,32}(?:இல்லை|மாட்டேன்|முடியாது|வேண்டாம்)"
 )
 
@@ -279,6 +285,7 @@ def intents(t, info):
     ambiguous = bool(
         competing
         or info.get("conflict")
+        or (info.get("slot") and re.search(r"\bor\b|या फिर|அல்லது", t))
         or len(actions) > 1
         or re.search(negative, current)
     )
@@ -325,14 +332,14 @@ def wants_order(t):
 
 
 unavailable = re.compile(
-    r"\b(?:away|unavailable|out of town|(?:not|won't|can't) (?:be )?(?:at )?(?:home|available|around|there))\b|"
+    r"\b(?:away|unavailable|out of town|(?:am|will be|m) out(?! of)|(?:not|won't|can't) (?:be )?(?:at )?(?:home|available|around|there))\b|"
     r"ghar (?:pe |par )?nahi(?! tha| thi)|घर (?:पर )?नहीं(?! था| थी)|வீட்டில் (?:இல்லை|இருக்க மாட்ட)"
 )
 
 
 def active_options(text, now=None):
     # Exclude a rejected alternative only when another option follows.
-    parts = re.split(r"[,;।!]|\b(?:but|instead|lekin)\b|लेकिन|ஆனால்", text)
+    parts = re.split(r"[,;।!.]|\b(?:but|instead|lekin)\b|लेकिन|ஆனால்", text)
     retained = []
     for part in parts:
         if (
@@ -354,6 +361,11 @@ def active_options(text, now=None):
     if not t:
         return clean(text)
     t = re.sub(r"(?:இன்று|நாளை|மறுநாள்) வேண்டாம்(?= .*(?:காலை|மாலை|மதியம்))", "", t)
+    # Remove a denied day only if a separate day was positively provided.
+    day = "|".join(days)
+    other = re.sub(rf"(?:{day}) (?:nahi|nahin|नहीं|வேண்டாம்)", " ", t)
+    if re.search(day, other):
+        t = other
     period = "|".join(slots.values())
     neg = r"(?:no\b|nahi\b|nahin\b|नहीं|வேண்டாம்|இல்லை|முடியாது)"
     remaining = re.sub(rf"(?:{period})\s+{neg}", " ", t)
@@ -361,3 +373,18 @@ def active_options(text, now=None):
     if re.search(period, remaining):
         t = remaining
     return clean(t)
+
+
+payment_report = re.compile(
+    r"\b(?:already (?:paid|transferred|sent (?:the )?payment)|(?:have|ve) paid|paid (?:by|via|online|through)|payment (?:done|deducted|complete)|paise kat|payment kar (?:di|chu))|भुगतान कर (?:दिया|चुक)|पैसे कट|செலுத்திவிட்ட|கட்டிவிட்ட"
+)
+def declined_time(text, now):
+    # Read a negative constraint without the positive parser's negation stripping.
+    period = "|".join(slots.values())
+    when = "|".join(days+week)
+    prefix = rf"\b(?:no|not|except|avoid|skip|never) (?:the |in the )?(?:{period}|{when})"
+    suffix = rf"(?:{period}|{when})s? (?:is |will |को )?(?:no\b|not\b|won't work|nahi|nahin|mat |नहीं|मत |வேண்டாம்|வராத|முடியாது|இல்லை)"
+    if not re.search(rf"{prefix}|{suffix}|(?:don't|do not) (?:come|deliver|send|visit)",text):
+        return {}
+    plain = re.sub(r"\b(?:not|except|nahi|nahin)\b|नहीं|வேண்டாம்"," ",text)
+    return schedule(clean(plain),now)

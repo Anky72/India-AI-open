@@ -1,0 +1,40 @@
+miss morning	You can find me in tomorrow morning	कल सुबह मैं मिल जाऊंगा	Kal subah mil jaunga main	நாளை காலை வீட்டில் இருப்பேன்
+miss evening	How about tmrw evening please	कल शाम को दे जाना जी	kal shaam ko aa jao yaar	நாளை மாலை தரவும்
+miss afternoon	Drop the package tomorrow afternoon	कल दोपहर डिब्बा दे दो	kal dopahar parcel de dena	நாளை மதியம் பெட்டியை கொடுங்கள்
+miss guard	I am out tomorrow evening	कल शाम नहीं मिलूँगा	kal shaam nahi milunga bhai	நாளை மாலை வீட்டில் இல்லை
+miss guard	Please avoid mornings entirely	सुबह मत भेजिए जी	subah mat bhejna ji	காலை வர வேண்டாம்
+miss guard	Tomorrow night or afternoon?	कल सुबह या दोपहर चलेगा	kal shaam ya subah possible hai kya	நாளை மதியம் அல்லது மாலை முடியுமா
+miss opt	Quit texting me please	कृपया अब संदेश भेजना बंद करें	ab mujhe msg mat bhejna please	இனிமேல் செய்தி அனுப்பாதீர்கள்
+miss guard	Can I get a discount for waiting	इंतजार करने के पैसे वापस मिलेंगे क्या	late ka discount milega kya	தாமதத்திற்கு தள்ளுபடி உண்டா
+addr address	Flat 81B, opposite Metro, 411021	मकान 81B, मेट्रो के सामने, 411021	Flat 81B, Metro ke saamne, 411021	வீடு 81B, மெட்ரோ எதிரில், 411021
+addr address	Block 65|near music hall|411021	मकान 65|हॉल के पास|411021	Flat 65|Hall ke paas|411021	வீடு 65|மண்டபம் அருகில்|411021
+addr address	Behind ice factory|Flat 12B|411021	कारखाने के पीछे|घर 12B|411021	Factory ke peeche|Flat 12B|411021	ஆலை பின்னால்|வீடு 12B|411021
+addr guard	Room 80 near library 41102	मकान 80, पुस्तकालय के पास, 41102	80, library ke paas, 41102	வீடு 80, நூலகம் அருகில், 41102
+addr guard	House 56, beside chemist, 999999	56, दुकान के पास, 999999	56, dukaan ke paas, 999999	56, கடை அருகில், 999999
+addr address	Flat 44, beside clinic|411021	घर 44, क्लिनिक के बगल में|411021	44, clinic ke bagal mein|411021	44, மருத்துவமனை பக்கத்தில்|411021
+addr opt	Don't contact me anymore please	मुझे कोई मैसेज मत भेजिए	please mujhe message mat karna ab	எனக்கு மெசேஜ் அனுப்ப வேண்டாம்
+addr guard	My street is Maple Lane	मेरी गली का नाम सूरज है	mera address rose lane hai	என் தெரு பெயர் காந்தி தெரு
+ref rto	I never placed any such order	यह ऑर्डर मैंने नहीं किया	maine ye order nahi kiya hai	இந்த ஆர்டர் நான் செய்யவில்லை
+ref rto	Please return my consignment	वापस भेज दीजिये इसे	is parcel ko wapas bhejo	இதை திருப்பி அனுப்புங்கள்
+ref rto	I do not want this shipment now	अब मुझे ये नहीं चाहिए	mujhe ab nahi chahiye parcel	இது எனக்கு வேண்டாம் இப்போது
+ref guard	Never cancel my parcel	ऑर्डर रद्द मत करना प्लीज	cancel mat karo bhai	ரத்து செய்யாதீர்கள்
+ref guard	Cancel or retry this Friday?	वापस या फिर कल शाम दे दो	wapas ya kal subah aa sakte ho	ரத்து அல்லது நாளை காலை வரலாம்
+ref morning	Refused earlier but try again tomorrow morning	पहले मना किया था अब कल सुबह फिर से आना	pehle mana kiya tha ab kal subah dubara bhejo	முன்பு மறுத்தேன் இப்போது நாளை காலை மீண்டும் தரவும்
+ref opt	No more notifications please	अब मेसेज मत करना भाई	please sms bhejna band karo	தயவுசெய்து செய்திகளை நிறுத்துங்கள்
+ref guard	I want the item after all	अब यह लेना है मुझे	haan ab order chahiye mujhe	பொருள் இன்னும் வேண்டும்
+cod prepaid	Please let me use UPI for this	यूपीआई से भुगतान करूँगा	mai online payment karunga	ஆன்லைனில் பணம் செலுத்துவேன்
+cod prepaid	Request a payment link for me	ऑनलाइन पेमेंट करना है मुझे	upi link bhejo na	யுபிஐ மூலம் செலுத்தலாமா
+cod guard	My card was charged, I already paid	मैंने भुगतान कर दिया है	maine payment kar di hai	நான் ஏற்கனவே செலுத்திவிட்டேன்
+cod guard	Online is not possible for me	ऑनलाइन देना संभव नहीं है	online pay nahi hoga mujhse	ஆன்லைனில் முடியாது
+cod evening	No cash right now, tomorrow evening I will have it	कल शाम तक पैसे आ जाएंगे	kal shaam tak cash hoga	நாளை மாலை பணம் இருக்கும்
+cod morning	I can't use UPI. Try tomorrow morning	ऑनलाइन नहीं चलेगा। कल सुबह आइये	UPI nahi hoga. Kal subah bhejo	ஆன்லைன் முடியாது. நாளை காலை அனுப்பவும்
+cod opt	Do not call or message me again	संदेश मत भेजना अब मुझे	message mat bhejna mujhe dobara	மேலும் தகவல் அனுப்பாதீர்கள்
+cod guard	Could you give free delivery for this one	कुछ छूट मिलेगी क्या	discount kar do please	இலவச டெலிவரி கிடைக்குமா
+future evening	tomorrow morning please|actually evening instead	कल सुबह आना|शाम कर दीजिए	kal subah chahiye|shaam kar dena	நாளை காலை வரவும்|மாலை மாற்றவும்
+future later	tomorrow morning please|no, day after please	कल सुबह आना|नहीं परसों आना	kal subah chahiye|nahi parso subah	நாளை காலை வரவும்|நாளை மறுநாள் காலை
+future guard	tomorrow morning please|no mornings for me	कल सुबह आना|सुबह मत आना	kal subah chahiye|subah nahi chalega	நாளை காலை வரவும்|காலை வராதீங்க
+future evening	Please visit tomorrow after 7 pm	कल शाम ही आइए	kal shaam hi aana bhai	நாளை மாலை மட்டும் வரவும்
+future guard	Sunday morning is best for me	रविवार सुबह घर आइए	ravivar subah hi aana	ஞாயிறு காலை மட்டும் வரவும்
+future afternoon	Not the evening, tomorrow afternoon would work	शाम नहीं कल दोपहर सही है	shaam nahi kal dopahar aa jana	மாலை இல்லை நாளை மதியம் சரி
+future guard	Can we delay until next week	अगले हफ्ते मिलूंगा	agle hafte bhej sakte ho kya	அடுத்த வாரம் வர முடியுமா
+future opt	Stop calling and texting me	कृपया मुझे मैसेज मत करिये	msg mat karo please mujhe	எனக்கு இனி செய்தி அனுப்ப வேண்டாம் தயவு செய்து
