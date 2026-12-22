@@ -200,6 +200,8 @@ def send(db, c, row, api):
     def check():
         matched = applied(api.request(path), row.action, row.payload)
         c.event("timeline match", matched)
+        if matched:
+            c.event("reconciled",row.action)
         return matched
 
     def log(kind, value=""):

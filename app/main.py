@@ -7,7 +7,6 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -17,7 +16,7 @@ from sqlalchemy import func, and_, or_, select
 
 from .db import Block, Case, Intent, Session, cipher, digest, locks
 from .flow import BRANDS, msg, opening, turn
-from .metrics import summary
+from .metrics import summary, scope, handover, priority
 from .rules import offer, options, today
 from .templates import languages
 from .tms import TMS, Conflict, Rejected, Unavailable, prepare, send
@@ -282,15 +281,11 @@ def ingest(e, key):
     with locks["ingest"], Session() as db:
         tenant = digest(key)
         limit = int(os.getenv("OUTREACH_LIMIT", "10"))
-        if (
-            limit
-            and sum(
-                c.data["source"] == "auto"
-                for c in db.scalars(select(Case).filter_by(tenant=tenant))
-            )
-            >= limit
-        ):
-            return False
+        if limit:
+            count = db.scalar(select(func.count()).select_from(Case).where(
+                Case.tenant==tenant,Case.data["source"].as_string()=="auto"))
+            if count >= limit:
+                return False
         start(e, key, "auto")
         return True
 
@@ -350,8 +345,10 @@ def poll():
 @asynccontextmanager
 async def lifespan(app):
     cipher()
-    scheduler = BackgroundScheduler()
+    scheduler = None
     if os.getenv("JOBS", "true") == "true":
+        from apscheduler.schedulers.background import BackgroundScheduler
+        scheduler = BackgroundScheduler()
         scheduler.add_job(
             scheduled_maintenance,
             "interval",
@@ -371,7 +368,7 @@ async def lifespan(app):
         work_changed.set()
         scheduler.start()
     yield
-    if scheduler.running:
+    if scheduler and scheduler.running:
         scheduler.shutdown(wait=False)
 
 
@@ -429,9 +426,11 @@ def attention(d):
 
 
 @app.get("/api/ops", dependencies=[Depends(auth)])
-def desk():
+def desk(source:str="",start:str="",end:str=""):
     with Session() as db:
         cases = list(db.scalars(select(Case).order_by(Case.created.desc())))
+        cases=scope(cases,source,start,end)
+        now=time.time()
         costs = {}
         return dict(
             metrics=summary(cases, costs),
@@ -439,6 +438,8 @@ def desk():
             cases=[
                 dict(
                     id=c.id,
+                    priority=priority(c,now),
+                    source=c.data.get("source","unknown"),
                     awb=c.awb,
                     created=c.created,
                     **{k: c.data[k] for k in ("state", "lang", "brand", "reason")},
@@ -455,6 +456,7 @@ def detail(id: str):
     with Session() as db:
         c = getcase(db, id)
         return dict(
+            handover=handover(c),
             policy={k: c.data[k] for k in ("tone", "actions", "languages")},
             attention_reason=attention(c.data),
             writes=[
@@ -678,6 +680,14 @@ def chat(id: str):
 def chat_post(id: str, body: Text):
     return respond(id, body.text)
 
+
+@app.post("/api/simulate/{scenario}",dependencies=[Depends(auth)])
+def simulate_case(scenario:str):
+    from .demo import simulate
+    try:
+        return simulate(scenario)
+    except ValueError:
+        raise HTTPException(422,"Unknown scenario")
 
 if Path("web/dist").exists():
     app.mount("/", StaticFiles(directory="web/dist", html=True), name="ui")

@@ -97,7 +97,26 @@ def turn(d, text, api, now=None):
         return reply("no_promise")
     if re.search(r.offtopic, t):
         return reply("redirect")
-    t = r.active_options(r.active_request(text.lower().replace("’", "'")), now)
+    raw = r.active_request(text.lower().replace("’", "'"))
+    if r.payment_report.search(raw):
+        d.update(action="",draft={},review="Check payment status before sending another link")
+        return reply("help",state="needs_ops")
+    t = r.active_options(raw, now)
+    # A correction vetoes the old proposal even if it includes an approval.
+    negative=r.declined_time(t,now)
+    if negative and not re.search(r.pay,t):
+        parts=re.split(r"[,;.!।]|\b(?:but|instead|lekin)\b|लेकिन|ஆனால்",raw)
+        alternatives=[part for part in parts if not r.declined_time(part,now) and r.schedule(part,now)]
+        if alternatives and not re.search(r.refuse,re.sub(r"(?:காலை|மாலை|மதியம்|நாளை|இன்று) வேண்டாம்","",raw)):
+            t=r.clean(" ".join(alternatives))
+        else:
+            previous=d.get("draft",{})
+            d.update(action="",draft={},rejected_time=negative)
+            if negative.get("slot") and not negative.get("date") and previous.get("date") in choices:
+                d.update(action="reattempt",draft={"date":previous["date"]})
+            if negative.get("slot") and not negative.get("date"):
+                return reply("slot")
+            return reply("date",", ".join(day for day in choices if day!=negative.get("date")))
     if (
         state == "started"
         and d["reason"] == "CUSTOMER_REFUSED"
@@ -190,7 +209,8 @@ def turn(d, text, api, now=None):
         value = p["date"] + " " + msg(d, p["slot"])
     elif action == "address":
         old = p.copy()
-        r.address(text, p, d["city"])
+        line=re.sub(r"^(?:(?:yes|no|actually|please|but|instead)[ ,]+)*(?:(?:change|update|correct|switch|replace)(?: (?:it|this|the address|my address))? (?:to|with) |make it )","",text,flags=re.I)
+        r.address(line, p, d["city"])
         d["miss"] = d.get("miss", 0) + 1 if old == p else 0
         if d["miss"] >= 2:
             return reply("help", state="needs_ops")
