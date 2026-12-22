@@ -30,7 +30,7 @@ with sync_playwright() as p:
     assert phone.evaluate("document.body.scrollWidth") <= 390
     click("Release")
     click("Timeline")
-    desk.get_by_text("released", exact=True).wait_for()
+    desk.get_by_text("Automation resumed", exact=True).wait_for()
     desk.get_by_placeholder("Search AWB").fill("NO-MATCH")
     desk.get_by_text("No matching shipments").wait_for()
     desk.get_by_placeholder("Search AWB").fill("")

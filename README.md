@@ -29,6 +29,14 @@ Open http://localhost:8000 and sign in. Choose Demo chat, select a reason and la
 
 Alternatively run `docker compose up --build` after creating .env. Compose uses a SQLite volume. The Docker entrypoint runs migrations. For native PostgreSQL export DATABASE_URL before running Alembic and Uvicorn.
 
+## Walk through the recovery desk
+
+1. Select **Operations**, **Demo**, **Evaluation** or all sources. The date range is inclusive by case creation in IST. These controls change both reports and the queue. Search, brand, language, status and attention narrow the queue only.
+2. Expand **Recovery funnel & business impact**. The stages count cases, including repeated evaluation sessions, not unique parcels. A confirmed return counts as accepted but never rescued. Compare modeled spend against the client's ₹10 threshold. The freight range assumes every rescue prevents a return. It is potential exposure, not measured savings. No final-delivery feed is available.
+3. Choose **Priority first** to surface unacknowledged writes, overdue first outreach, unresolved handoffs, repeat attempts and silence. The SLA uses failure to first chat event. It warns from 15 minutes and is overdue after 30 minutes. Missing or invalid failure timestamps show Unknown. This measures chat availability, not delivery receipts.
+4. Expand **Handover** before taking over. It uses the case state to summarize fields collected, the latest interpretation method, attempt, write status and a suggested next step. It sends no transcript to an outside model.
+5. In **Test a failure**, select lost acknowledgement. Expect one POST, one reconciliation GET and one booking. The other scenarios exercise HTTP 500, duplicate submission, unserved PIN and silence. Each uses the actual app logic with a mock transport and disposable SQLite, separate from the desk. No live TMS or Neon write occurs.
+
 ## Architecture
 
 ```mermaid
@@ -87,6 +95,22 @@ An explicit messaging opt-out takes effect immediately. Ambiguous stop requests 
 
 Use synthetic demo data only. Google may review free-tier inputs and outputs. Use an unbilled Google AI Studio project and set GEMINI_API_KEY in private service variables to classify unclear messages. Without it the service uses rules and escalates unresolved messages. The classifier receives only the redacted current message, with known shipment tokens removed using salted fingerprints. The filter drops likely identity and address clauses and strips phone numbers. A conservative delivery vocabulary gates the remaining text. Unknown terms or suspicious recipient cues route to ops when classification is enabled. Expect extra escalations. Names that coincide with ordinary words remain a risk. Validate on representative private data before enabling external inference outside the pilot. The model cannot confirm, opt out, or write directly.
 
+## Additional reliability checks
+
+Run `python eval/holdout.py` for 160 self-authored scripts, 40 per language and eight per reason per language. The clock is 22 December 2026. No Gemini or live writes. Guard cases check that there is no proposal or write, including after a stray yes. Positive cases exercise confirmation and check actions, slot and date or address completeness.
+
+|Stage|English|Hindi|Hinglish|Tamil|Overall|
+|---|---:|---:|---:|---:|---:|
+|Previous cost-dashboard release|33|36|37|35|141/160|
+|First replay after correction and opt-out work|37|38|40|38|153/160|
+|After inspecting failures and adding regression checks|40|40|40|40|160/160|
+
+The seven misses covered unavailability, competing times, a refund question, two order denials, a negated return and a payment limitation. Only the first comparison predates reviewing these failures. The final score is a regression result. None of these runs measures unseen production accuracy.
+
+Run `python eval/sweep.py` from the checkout for a local synthetic ingestion exercise. The real feed parser and rate limiter process 40 pages and 2,000 NDRs in a disposable database. Three replayed reports produced no extra cases. The measured peak was 24 requests in 60 seconds. Allow over a minute. The live automatic outreach cap remains unchanged. This is not a load test of the hosted TMS.
+
+After building the UI, `python eval/desk_ui.py` needs Playwright with Chromium and a local instance at 127.0.0.1 port 8098 with JOBS=false and a disposable database. Supply OPS_PASSWORD in the environment.
+
 ## Tests and scores
 
 Run `python -m pytest -q tests/test_rubric.py -k "test_rubric["` for the 100-message set in eval/rubric.tsv. Each language covers five messages for each of the five reasons. The rules-only baseline was English 12, Hindi 16, Hinglish 17 and Tamil 15 out of 25 each. After tuning all four score 25/25. This measures the expected next state or confirmed action and selected fields on fixed examples. It is not a blind estimate of live accuracy. The test clock is 24 December 2026. See [the earlier regression report](docs/regression.md) for a separate historical run.
@@ -115,7 +139,7 @@ See docs/evaluation.txt for breakdowns. These are in-sample regression results. 
 
 **Actual pilot cost** covers messaging and inference across all cases. The simulated channel costs ₹0 and the demo assumes an unbilled Gemini project. There is no invoice connection. Set PILOT_SPEND_INR to the cumulative invoiced amount if applicable. Pilot spend never sets production prices.
 
-**Estimated production / rescue** divides the sum of model and WhatsApp charges for all cases by cases with an accepted slot, payment or address change. The estimate includes failed outreach and eval replays. A dash indicates no rescues or invalid rates.
+**Estimated production / rescue** divides the sum of model and WhatsApp charges for the selected report by cases with an accepted slot, payment or address change. Each selection models its own monthly free allowance. The estimate includes failed outreach and any selected eval replays. Actual pilot spend remains global. A dash indicates no rescues or invalid rates.
 
 Rates checked 22 December 2026. Defaults are a snapshot, with optional environment overrides for contract prices.
 
