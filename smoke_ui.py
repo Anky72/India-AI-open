@@ -8,12 +8,12 @@ with sync_playwright() as p:
     desk = b.new_page()
     desk.set_default_timeout(25000)
     desk.goto(os.getenv("APP_URL", "http://localhost:8000"))
-    desk.locator("input").fill(os.environ["OPS_PASSWORD"])
+    desk.get_by_text("Recovery desk", exact=True).wait_for()
+    assert desk.locator('input[type="password"]').count() == 0
 
     def click(t):
         desk.get_by_text(t, exact=True).first.click()
 
-    click("Open workspace")
     click("Demo chat")
     with desk.expect_response("**/api/demo", timeout=40000) as result:
         click("Create sandbox NDR")
@@ -36,5 +36,13 @@ with sync_playwright() as p:
     desk.get_by_placeholder("Search AWB").fill("")
     desk.get_by_label("reason", exact=True).select_option("CUSTOMER_NOT_REACHABLE")
     desk.locator("a").first.wait_for()
-    print("PASS: login, demo, 390px chat, takeover, live reply, release, timeline")
+    if os.getenv("SCREENSHOT_DIR"):
+        from pathlib import Path
+        folder = Path(os.environ["SCREENSHOT_DIR"])
+        folder.mkdir(parents=True, exist_ok=True)
+        desk.set_viewport_size(dict(width=1460, height=1100))
+        desk.get_by_text("Recovery desk", exact=True).wait_for()
+        desk.screenshot(path=folder / "Operations-Desk.png", full_page=True)
+        phone.screenshot(path=folder / "Customer-Chat.png")
+    print("PASS: direct dashboard, demo, 390px chat, takeover, live reply, release, timeline")
     b.close()

@@ -21,11 +21,10 @@ with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") 
         TMS_BASE_URL=base,
         TMS_API_KEY=key,
         APP_KEY=Fernet.generate_key().decode(),
-        OPS_PASSWORD=secrets.token_hex(18),
         WEBHOOK_SECRET=secrets.token_hex(24),
         ENABLE_EVAL_HOOKS="true",
         OUTREACH_LIMIT="10",
         REMINDER_MINUTES="30",
     ).items():
         print(name + "=" + value, file=f)
-print("Created .env. Find the desk password in OPS_PASSWORD.")
+print("Created .env. The recovery desk opens directly.")

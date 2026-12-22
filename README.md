@@ -1,14 +1,14 @@
 # Dellivery NDR Rescue
 
-A one-service hackathon pilot for helping customers after failed deliveries. The desk creates a private customer chat. Rules collect a proposed correction, obtain confirmation and update the TMS. The dashboard distinguishes a recovery action from delivery.
+A one-service hackathon pilot for helping customers after failed deliveries. The desk creates a customer chat. Rules collect a proposed correction, obtain confirmation and update the TMS. The dashboard distinguishes a recovery action from delivery.
 
 [Live Railway demo](https://india-ai-open-production.up.railway.app/) · [Health check](https://india-ai-open-production.up.railway.app/health)
 
-Use synthetic shipments only. Rules handle explicit instructions. For unclear requests the live service can use Gemini 3.1 Flash-Lite to propose an action. The customer must confirm shipment changes. An explicit messaging opt-out applies immediately.
+**Public dashboard.** Anyone with the URL can read all conversations, take over chats, reply and trigger shipment actions. Use synthetic shipments only. Rules handle explicit instructions. For unclear requests the live service can use Gemini 3.1 Flash-Lite to propose an action. The customer must confirm shipment changes. An explicit messaging opt-out applies immediately.
 
 ## Run the demo
 
-Use Python 3.12 and Node 22 or 24. Start in this project directory. Keep the private pack outside Git. The setup command creates a new sandbox tenant and writes a local .env once. Read OPS_PASSWORD there to sign in. Do not share that file.
+Use Python 3.12 and Node 22 or 24. Start in this project directory. Keep the private pack outside Git. The setup command creates a new sandbox tenant and writes a local .env once. Do not share that file.
 
 ```sh
 python -m venv .venv
@@ -25,7 +25,7 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app --env-file .env --no-access-log
 ```
 
-Open http://localhost:8000 and sign in. Choose Demo chat, select a reason and language, then Create sandbox NDR. Click Customer chat to open a second tab. The fragment is a private bearer token. Test “tomorrow evening”, review the exact date and say “yes”. On Saturday choose an offered weekday. Return to Timeline to see the write. STOP is persistent across cases with the same sandbox key and phone. Test it last.
+Open http://localhost:8000 to go directly to the recovery desk. Choose Demo chat, select a reason and language, then Create sandbox NDR. Click Customer chat to open a second tab. The URL fragment identifies the conversation. Test “tomorrow evening”, review the exact date and say “yes”. On Saturday choose an offered weekday. Return to Timeline to see the write. STOP is persistent across cases with the same sandbox key and phone. Test it last.
 
 Alternatively run `docker compose up --build` after creating .env. Compose uses a SQLite volume. The Docker entrypoint runs migrations. For native PostgreSQL export DATABASE_URL before running Alembic and Uvicorn.
 
@@ -44,7 +44,7 @@ flowchart TD
   P[Ten-minute poll] --> I[Deduplicate tenant and NDR]
   H[Webhook notification] --> P
   I --> F[Conversation state]
-  F <--> C[Private web chat]
+  F <--> C[Customer web chat]
   F -->|Unclear and safe| G[Optional Gemini classifier]
   G -->|Draft only| F
   F -->|Silence| M[One reminder]
@@ -70,7 +70,7 @@ One worker only. Shipment and contact locks, scheduler and rolling rate budget a
 |Variable|Meaning|
 |---|---|
 |APP_KEY|Stable Fernet key. Back it up securely. Replacing it strands pending work.|
-|OPS_PASSWORD|High-entropy desk password held in browser memory during a session.|
+|OPS_PASSWORD|Legacy variable. The public desk ignores it.|
 |TMS_API_KEY|Default tenant for polling and demo creation. Eval keys are supplied per request and encrypted at rest.|
 |TMS_BASE_URL|https://d2fx6o52qv8n2b.cloudfront.net per task. Pack README names d1koyi9gmfyw6w.cloudfront.net. See docs/tms_notes.md.|
 |DATABASE_URL|Defaults to sqlite:///pilot.db. PostgreSQL uses psycopg.|
@@ -109,7 +109,7 @@ The seven misses covered unavailability, competing times, a refund question, two
 
 Run `python eval/sweep.py` from the checkout for a local synthetic ingestion exercise. The real feed parser and rate limiter process 40 pages and 2,000 NDRs in a disposable database. Three replayed reports produced no extra cases. The measured peak was 24 requests in 60 seconds. Allow over a minute. The live automatic outreach cap remains unchanged. This is not a load test of the hosted TMS.
 
-After building the UI, `python eval/desk_ui.py` needs Playwright with Chromium and a local instance at 127.0.0.1 port 8098 with JOBS=false and a disposable database. Supply OPS_PASSWORD in the environment.
+After building the UI, `python eval/desk_ui.py` needs Playwright with Chromium and a local instance at 127.0.0.1 port 8098 with JOBS=false and a disposable database.
 
 ## Tests and scores
 
@@ -150,7 +150,7 @@ Rates checked 22 December 2026. Defaults are a snapshot, with optional environme
 ## Railway deployment with Neon
 
 1. In a Railway project add the public GitHub source https://github.com/Anky72/India-AI-open on main. Select the root Dockerfile and one replica. Use the existing Neon Free database, with its pooled TLS connection string in DATABASE_URL. Do not provision a second database.
-2. Set APP_KEY, OPS_PASSWORD and TMS_API_KEY privately using the configuration table. Keep APP_KEY stable across restarts. Set PORT=8000, ENABLE_EVAL_HOOKS=true, OUTREACH_LIMIT=10, REMINDER_MINUTES=30 and JOBS=true. Add GEMINI_API_KEY from an unbilled project for model fallback. Generate a Railway domain on port 8000. Never commit secrets.
+2. Set APP_KEY and TMS_API_KEY privately using the configuration table. Keep APP_KEY stable across restarts. Set PORT=8000, ENABLE_EVAL_HOOKS=true, OUTREACH_LIMIT=10, REMINDER_MINUTES=30 and JOBS=true. Add GEMINI_API_KEY from an unbilled project for model fallback. Generate a Railway domain on port 8000. Never commit secrets.
 3. Deploy latest commit and verify the active revision and /health. Run APP_URL=https://india-ai-open-production.up.railway.app python smoke.py with a private sandbox TMS_API_KEY. It schedules a synthetic shipment.
 4. Check Railway and Neon account usage before running a demo. Quotas and trial credits depend on the account. Exhaustion can stop the service. Dashboard polling and retries can keep compute awake.
 5. While running, the single worker caches the earliest pending deadline. It refreshes from Postgres at startup, on work changes, when due and at least every 30 minutes while awake. Automatic polling stops after detecting the configured outreach cap until restart. Eval requests remain independent.
@@ -177,6 +177,6 @@ Read docs/discovery.md, docs/walkthrough.md and docs/code_tour.md before the dem
 
 ## Simulated outbound demo
 
-Sign in, choose Demo chat, enable **Simulate follow-up call**, create the NDR and open Customer chat. Leave the tab open without replying. After eight seconds it sends the single reminder, then waits another eight seconds before showing an incoming call. The simulator uses accelerated time at any hour. It never dials a number, uses Twilio or needs a payment method. Standard cases are unchanged.
+Choose Demo chat, enable **Simulate follow-up call**, create the NDR and open Customer chat. Leave the tab open without replying. After eight seconds it sends the single reminder, then waits another eight seconds before showing an incoming call. The simulator uses accelerated time at any hour. It never dials a number, uses Twilio or needs a payment method. Standard cases are unchanged.
 
 Answer for browser speech and an on-screen keypad. Audio depends on installed voices and browser playback permissions. Press 1 to select a valid day and slot, 2 to return, or 9 to opt out immediately. Opt-out suppresses that sandbox contact across shipments, so test it last. For delivery or return, review the proposal and press 1 to confirm or 0 to change. Confirmed changes use the sandbox TMS. Decline, hang up or wait for timeout to see escalation without a write. Inspect Timeline for the call and result.
