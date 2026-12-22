@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -395,14 +395,6 @@ def trigger():
             locks["hook"].release()
 
 
-def auth(authorization: str = Header("")):
-    password = os.getenv("OPS_PASSWORD")
-    if not password or not secrets.compare_digest(
-        authorization.encode(), ("Bearer " + password).encode()
-    ):
-        raise HTTPException(401)
-
-
 def attention(d):
     if d.get("write") == "pending":
         return "TMS acknowledgement pending"
@@ -425,7 +417,7 @@ def attention(d):
     return d.get("review", "Agent could not confirm a permitted action")
 
 
-@app.get("/api/ops", dependencies=[Depends(auth)])
+@app.get("/api/ops")
 def desk(source:str="",start:str="",end:str=""):
     with Session() as db:
         cases = list(db.scalars(select(Case).order_by(Case.created.desc())))
@@ -451,7 +443,7 @@ def desk(source:str="",start:str="",end:str=""):
         )
 
 
-@app.get("/api/ops/{id}", dependencies=[Depends(auth)])
+@app.get("/api/ops/{id}")
 def detail(id: str):
     with Session() as db:
         c = getcase(db, id)
@@ -477,7 +469,7 @@ def detail(id: str):
         )
 
 
-@app.post("/api/ops/{id}/{action}", dependencies=[Depends(auth)])
+@app.post("/api/ops/{id}/{action}")
 def manage(id: str, action: str, body: Text):
     with Session() as db:
         case = getcase(db, id)
@@ -525,7 +517,7 @@ class Demo(BaseModel):
     language: str
 
 
-@app.post("/api/demo", dependencies=[Depends(auth)])
+@app.post("/api/demo")
 def demo(body: Demo):
     key = os.getenv("TMS_API_KEY")
     if not key:
@@ -681,7 +673,7 @@ def chat_post(id: str, body: Text):
     return respond(id, body.text)
 
 
-@app.post("/api/simulate/{scenario}",dependencies=[Depends(auth)])
+@app.post("/api/simulate/{scenario}")
 def simulate_case(scenario:str):
     from .demo import simulate
     try:
